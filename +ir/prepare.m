@@ -11,7 +11,7 @@ for k = 1:size(d.fit,1)
     a = find(x>=d.apply(k,1) & x<=d.apply(k,2));
     if d.gas
         ref = refs{1};
-        if ref(1,1)>q(1) || ref(end,1)<q(end)
+        if ref(1,1)>q(1) || ref(end,1)<q(end) || nnz(ref(:,1)>=q(1) & ref(:,1)<=q(end))<2
             error('ir:refCoverage','%s: референс не покрывает окно %g–%g см⁻¹.',d.name,d.fit(k,:));
         end
         model = ir.gasBand(ref,d.apply(k,:),d.upper(2),d.upper(2+k),2+k);

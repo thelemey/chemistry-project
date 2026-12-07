@@ -3,6 +3,8 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(t)
+root = fileparts(fileparts(mfilename('fullpath')));
+t.applyFixture(matlab.unittest.fixtures.PathFixture(root));
 cfg = ir_config();
 cfg.waterFit = [12 28;44 60]; cfg.waterApply = [9 31;41 63];
 cfg.methaneFit = [74 90;112 128]; cfg.methaneApply = [71 93;109 131];

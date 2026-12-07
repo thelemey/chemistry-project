@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      DISPLAY: ":88"
+      XDG_SESSION_TYPE: x11
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +30,8 @@ jobs:
         with:
           release: R2024b
           products: Signal_Processing_Toolbox
+      - name: Start display for the review window
+        run: Xvfb :88 -screen 0 1440x900x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
       - uses: matlab-actions/run-command@v2
         with:
           command: addpath('vendor/easyspin/easyspin','vendor/lasls'); results = runtests('tests'); disp(table(results)); assertSuccess(results)
