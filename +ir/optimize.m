@@ -1,0 +1,47 @@
+function p = optimize(y,bands,d,start,free,keep)
+% esfit sees only enabled parameters and unmasked data. Normalize each free
+% coordinate; point its initial simplex step into the allowed interval.
+p = start;
+if ~any(free), return; end
+active = find(free);
+lo = d.lower(active); span = d.upper(active)-lo;
+q0 = (start(active)-lo)./span;
+reverse = q0>0.5;
+q0(reverse) = 1-q0(reverse);
+raw = cell(size(bands));
+noiseScale = cell(size(bands));
+for k=1:numel(bands)
+    if nnz(keep{k}) < 5
+        error('ir:mask','%s: после маскирования в окне %g–%g см⁻¹ осталось меньше 5 точек.',d.name,d.fit(k,:));
+    end
+    v = y(bands(k).indices);
+    raw{k} = v(keep{k});
+    noiseScale{k} = diff(v);
+end
+target = vertcat(raw{:});
+if numel(target)<=numel(active), error('ir:mask','Недостаточно точек для подбора.'); end
+scale = max([max(abs(vertcat(noiseScale{:}))),eps(max(1,max(abs(target))))]);
+opt = struct('AutoScale','none','BaseLine',[],'Verbosity',0, ...
+    'CalculateUncertainties',0,'OutArg',[1 1],'Method','simplex fcn','TolFun',1e-7);
+if ~d.gas, opt.Method = 'levmar fcn'; end
+fit = esfit(target/scale,@predict,q0(:),zeros(numel(active),1),ones(numel(active),1),opt);
+p = unpack(fit.pfit);
+if any(~isfinite(p)), error('ir:fit','%s: esfit вернул неконечные параметры.',d.name); end
+
+    function pars = unpack(q)
+        q = min(1,max(0,q(:)'));
+        q(reverse) = 1-q(reverse);
+        pars = start;
+        pars(active) = lo+span.*q;
+    end
+    function predicted = predict(q)
+        pars = unpack(q);
+        values = cell(size(bands));
+        for j=1:numel(bands)
+            [~,component,~,base] = ir.fitView(y,bands(j),pars,d.gas,keep{j});
+            v = component+base;
+            values{j} = v(keep{j});
+        end
+        predicted = vertcat(values{:})/scale;
+    end
+end

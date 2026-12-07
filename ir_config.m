@@ -1,0 +1,18 @@
+function cfg = ir_config()
+% Edit these paths once before using the application with measured spectra.
+root = fileparts(mfilename('fullpath'));
+referenceDir = fullfile(root, 'references');
+cfg.initialDir = pwd;
+cfg.opusReader = fullfile(root, 'io', 'read_opus.py');
+cfg.waterRef = fullfile(referenceDir, 'H2O_25T.TXT');
+cfg.methaneRef = fullfile(referenceDir, 'CH4_25T.TXT');
+cfg.iceRefs = {fullfile(referenceDir, 'Cryostat_ice.txt'), ...
+               fullfile(referenceDir, 'Detector_ice.txt')};
+cfg.waterFit = [1400 2000; 3500 4000];
+cfg.waterApply = [1050 2250; 3000 4200];
+% To add a third water shift, append [450 700] to both matrices.
+cfg.methaneFit = [1200 1450; 2800 3200];
+cfg.methaneApply = [1000 1800; 2200 3600];
+cfg.iceFit = [2500 4000];
+cfg.peakHalfWidth = 20;  % in experimental samples, applied per fit interval
+end
