@@ -101,6 +101,15 @@ shift.Value = 0.3; shift.ValueChangedFcn(shift,[]);
 checks = findobj(f,'Type','uicheckbox'); verifyEqual(t,sum([checks.Value]),3);
 fitButton = findobj(f,'Tag','refit'); fitButton.ButtonPushedFcn(fitButton,[]);
 verifyEqual(t,shift.Value,0.3);
+row = shift.Layout.Row;
+sliders = findobj(f,'Type','uislider'); slider = sliders(arrayfun(@(h) isequal(h.Layout.Row,row),sliders));
+slider.Value = -0.12; slider.ValueChangedFcn(slider,[]); verifyEqual(t,shift.Value,-0.12);
+plus = findobj(f,'Text','++'); plus = plus(arrayfun(@(h) isequal(h.Layout.Row,row),plus));
+plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,-0.07,'AbsTol',1e-12);
+adopt = findobj(f,'Text','Текущие → исходные'); adopt.ButtonPushedFcn(adopt,[]);
+shift.Value = 0.1; shift.ValueChangedFcn(shift,[]);
+reset = findobj(f,'Text','Сбросить'); reset.ButtonPushedFcn(reset,[]);
+verifyEqual(t,shift.Value,-0.07,'AbsTol',1e-12); verifyTrue(t,all([checks.Value]));
 expMenu.Value = 2; expMenu.ValueChangedFcn(expMenu,[]);
 checks = findobj(f,'Type','uicheckbox'); verifyTrue(t,all([checks.Value]));
 m.Value = 3; m.ValueChangedFcn(m,[]);
@@ -114,4 +123,11 @@ readback = ir.readSpectrum(dest,''); verifyEqual(t,readback,[ex.X,ex.corrected()
 verifyEqual(t,ir.outputName('run.1'),'run.1_AW_AM_I_corr.txt');
 pathsOut = ir.batchNames({ex,ex},folder); verifyNotEqual(t,pathsOut{1},pathsOut{2});
 ir.saveSpectrum(ex,pathsOut{1}); next = ir.batchNames({ex},folder); verifyEqual(t,next{1},pathsOut{2});
+end
+
+function testDemo(t)
+f = ir_demo(); t.addTeardown(@() close(f));
+m = findobj(f,'Tag','experiment'); verifyNumElements(t,m.Items,2);
+m.Value = 2; m.ValueChangedFcn(m,[]);
+verifyNumElements(t,findobj(f,'Type','uiaxes'),2);
 end
