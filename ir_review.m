@@ -25,7 +25,7 @@ plotGrid = uigridlayout(outer,[1 1]); plotGrid.Padding = [0 0 0 0];
 key = uigridlayout(outer,[1 4]); key.Padding = [8 0 0 0];
 key.ColumnWidth = {'fit','fit','fit','fit'}; key.ColumnSpacing = 20;
 colors = [0.09 0.30 0.53; 0.81 0.30 0.07; 0.05 0.43 0.31; 0.40 0.40 0.40];
-labels = {'━ Эксперимент − базовая линия','┄ Модель примеси','━ Разность','· Исключено из подгонки'};
+labels = {'━ Эксперимент − базовая линия','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
 for i=1:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
 params = uigridlayout(outer,[1 9]); params.Padding = [4 0 4 0];
 params.ColumnWidth = {155,88,100,42,42,'1x',42,42,86}; params.RowSpacing = 3;
@@ -38,13 +38,16 @@ uibutton(actions,'Text','Полный спектр','ButtonPushedFcn',@showFull)
 uibutton(actions,'Text','Сохранить текущий','ButtonPushedFcn',@saveOne);
 uibutton(actions,'Text','Сохранить все','ButtonPushedFcn',@saveAll);
 status = uilabel(outer,'Text','','FontColor',[0.22 0.26 0.29]);
-ex = experiments{1}; k = 1; axesList = gobjects(0); curves = gobjects(0);
+expIndex = 1; ex = experiments{expIndex}; k = 1;
+axesList = gobjects(0); curves = gobjects(0);
+savedLimits = cell(numel(experiments),numel(ex.Defs));
 fields = gobjects(0); sliders = gobjects(0); checks = gobjects(0); anchors = gobjects(0);
 fullFig = []; fullAxes = []; fullCurves = gobjects(0);
 switchView(); fig.Visible = 'on';
 
     function switchView(~,~)
-        ex = experiments{expMenu.Value}; k = methodMenu.Value; d = ex.Defs(k);
+        if ~isempty(axesList), savedLimits{expIndex,k} = bandLimits(); end
+        expIndex = expMenu.Value; ex = experiments{expIndex}; k = methodMenu.Value; d = ex.Defs(k);
         delete(plotGrid.Children); delete(params.Children);
         count = size(d.fit,1); plotGrid.ColumnWidth = repmat({'1x'},1,count);
         axesList = gobjects(1,count); curves = gobjects(count,4);
@@ -58,10 +61,9 @@ switchView(); fig.Visible = 'on';
             hold(ax,'on'); xlim(ax,d.fit(j,:)); axesList(j) = ax;
             curves(j,1) = plot(ax,NaN,NaN,'Color',colors(1,:),'LineWidth',1.2);
             curves(j,2) = plot(ax,NaN,NaN,'--','Color',colors(2,:),'LineWidth',1.4);
-            curves(j,3) = plot(ax,NaN,NaN,'Color',colors(3,:));
-            curves(j,4) = plot(ax,NaN,NaN,'.','Color',colors(4,:),'MarkerSize',5);
+            curves(j,3) = plot(ax,NaN,NaN,'Color',colors(3,:),'Tag','residual');
+            curves(j,4) = plot(ax,NaN,NaN,'.','Color',colors(4,:),'MarkerSize',5,'Tag','excluded');
         end
-        if count>1, linkaxes(axesList,'y'); end
         n = numel(d.start); params.RowHeight = [{24},repmat({30},1,n)];
         outer.RowHeight{4} = 27+33*n;
         heads = {'Параметр','Исходное','Текущее','− круп.','− мал.','','+ мал.','+ круп.','Варьировать'};
@@ -91,21 +93,39 @@ switchView(); fig.Visible = 'on';
             h = uicheckbox(params,'Text','','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
             checks(iParam) = h; place(h,row,9);
         end
-        refresh();
+        limits = savedLimits{expIndex,k};
+        if isempty(limits), refresh(true); else, refresh(false,limits); end
     end
-    function refresh()
-        s = ex.Stages(k); views = ex.view(k); extent = [Inf -Inf]; used = 0; total = 0;
+    function limits = bandLimits()
+        limits = [vertcat(axesList.XLim),vertcat(axesList.YLim)];
+    end
+    function refresh(scaleAfterFit,limits)
+        if nargin<2, limits = bandLimits(); end
+        s = ex.Stages(k); views = ex.view(k); used = 0; total = 0;
+        coefficientSign = sign(s.current(1));
+        if ~ex.Defs(k).gas
+            % Both ice coefficients are nonnegative; either may be zero.
+            coefficientSign = sign(sum(s.current));
+        end
         for j=1:numel(views)
-            v = views(j); values = {v.measured,v.model,v.residual};
+            v = views(j); amplitude = max(abs(v.model));
+            shownResidual = v.residual - coefficientSign*0.1*amplitude;
+            values = {v.measured,v.model,shownResidual};
             for lineIdx=1:3
                 set(curves(j,lineIdx),'XData',v.x,'YData',values{lineIdx});
             end
-            set(curves(j,4),'XData',v.x(~v.keep),'YData',v.residual(~v.keep));
-            allValues = [values{:}]; extent = [min(extent(1),min(allValues(:))) max(extent(2),max(allValues(:)))];
+            set(curves(j,4),'XData',v.x(~v.keep),'YData',shownResidual(~v.keep));
+            if scaleAfterFit
+                scale = amplitude;
+                if scale==0
+                    scale = max(abs(v.measured));
+                    if scale==0, scale = 1; end
+                end
+                limits(j,3:4) = [-1.5 1.5]*scale;
+            end
+            set(axesList(j),'XLim',limits(j,1:2),'YLim',limits(j,3:4));
             used = used+nnz(v.keep); total = total+numel(v.keep);
         end
-        pad = max(0.06*diff(extent),1e-10*max(1,max(abs(extent))));
-        ylim(axesList(1),extent+[-pad pad]);
         for j=1:numel(s.current)
             anchors(j).Text = sprintf('%.7g',s.anchor(j)); fields(j).Value = s.current(j);
             sliders(j).Value = s.current(j); checks(j).Value = s.free(j);
@@ -118,7 +138,7 @@ switchView(); fig.Visible = 'on';
         updateFull();
     end
     function change(i,value)
-        ex.edit(k,i,value); refresh();
+        ex.edit(k,i,value); refresh(false);
     end
     function step(i,delta)
         d = ex.Defs(k); value = ex.Stages(k).current(i)+delta;
@@ -128,16 +148,16 @@ switchView(); fig.Visible = 'on';
         ex.vary(k,i,enabled); fitButton.Enable = matlab.lang.OnOffSwitchState(any(ex.Stages(k).free));
     end
     function resetParams(~,~)
-        ex.reset(k); refresh();
+        ex.reset(k); refresh(false);
     end
     function adoptParams(~,~)
-        ex.adopt(k); refresh();
+        ex.adopt(k); refresh(false);
     end
     function doFit(~,~)
         busy = uiprogressdlg(fig,'Title','Подгонка','Message',ex.Defs(k).name,'Indeterminate','on');
         cleanup = onCleanup(@() delete(busy));
         try
-            ex.refit(k); refresh();
+            ex.refit(k); refresh(true);
         catch err
             clear cleanup; uialert(fig,err.message,'Не удалось выполнить подгонку','Interpreter','none');
         end
@@ -149,7 +169,8 @@ switchView(); fig.Visible = 'on';
             fullAxes.XDir = 'reverse'; fullAxes.Box = 'on'; grid(fullAxes,'on');
             xlabel(fullAxes,'Волновое число, см⁻¹'); ylabel(fullAxes,'Поглощение');
             fullCurves(1) = plot(fullAxes,NaN,NaN,'Color',colors(1,:),'DisplayName','Исходный');
-            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:),'DisplayName','После трёх коррекций');
+            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:), ...
+                'DisplayName','После трёх коррекций (вниз на 10 % размаха)','Tag','corrected');
             legend(fullAxes,'show');
         else
             figure(fullFig);
@@ -160,7 +181,8 @@ switchView(); fig.Visible = 'on';
         if isempty(fullFig) || ~isvalid(fullFig), return; end
         title(fullAxes,names{expMenu.Value},'Interpreter','none');
         set(fullCurves(1),'XData',ex.X,'YData',ex.Raw);
-        set(fullCurves(2),'XData',ex.X,'YData',ex.corrected());
+        offset = 0.1*(max(ex.Raw)-min(ex.Raw));
+        set(fullCurves(2),'XData',ex.X,'YData',ex.corrected()-offset);
     end
     function saveOne(~,~)
         start = fullfile(fileparts(ex.Path),ir.outputName(ex.Path));

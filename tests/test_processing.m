@@ -11,11 +11,11 @@ cfg.methaneFit = [74 90;112 128]; cfg.methaneApply = [71 93;109 131];
 cfg.iceFit = [145 195];
 t.TestData.defs = ir.definitions(cfg);
 x = (0:0.1:200)'; xr = (0:0.025:200)';
-w = 0.18; f = 1.32; widened = hypot(w,f); offset = [0.17 -0.23];
+w = 0.18; f = 1.32; widened = hypot(w,f); offset = [0.17 -0.56];
 water = line(xr,20,w)+0.75*line(xr,52,w);
 methane = line(xr,82,w)+0.6*line(xr,120,w);
 a = 3*w/widened*(line(x,20+offset(1),widened)+0.75*line(x,52+offset(2),widened));
-b = -2*w/widened*(line(x,82-0.18,widened)+0.6*line(x,120+0.12,widened));
+b = -2*w/widened*(line(x,82-0.18,widened)+0.6*line(x,120+0.55,widened));
 ice1 = line(x,160,6); ice2 = line(x,182,9);
 t.TestData.refs = {{[xr water]},{[xr methane]},{[x ice1],[x ice2]}};
 t.TestData.base = 0.1+0.0004*x;
@@ -55,6 +55,8 @@ x = (1:201)'; keep = ir.peakMask(line(x,100,3),6);
 verifyFalse(t,any(keep(94:106))); verifyTrue(t,keep(20));
 cfg = ir_config(); cfg.waterFit(end+1,:)=[450 700]; cfg.waterApply(end+1,:)=[450 700];
 d = ir.definitions(cfg); verifyNumElements(t,d(1).start,5);
+verifyEqual(t,d(1).lower(3:end),[-0.6 -0.6 -0.6]); verifyEqual(t,d(1).upper(3:end),[0.6 0.6 0.6]);
+verifyEqual(t,d(2).lower(3:end),[-0.6 -0.6]); verifyEqual(t,d(2).upper(3:end),[0.6 0.6]);
 cfg.waterApply(end,:)=[450 1500]; verifyError(t,@() ir.definitions(cfg),'ir:ranges');
 end
 
@@ -63,7 +65,7 @@ defs = t.TestData.defs; data = flipud(t.TestData.data);
 e = ir.Experiment('scan.0',data,defs,t.TestData.refs,4);
 verifyEqual(t,e.X,data(:,1));
 verifyEqual(t,e.Stages(1).current,t.TestData.water,'AbsTol',0.035);
-verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.12],'AbsTol',0.035);
+verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.55],'AbsTol',0.035);
 verifyEqual(t,e.Stages(3).current,[0.6 1.25],'AbsTol',0.015);
 verifyEqual(t,e.corrected(),flipud(t.TestData.base),'AbsTol',0.008);
 originalAnchor = e.Stages(1).anchor;
@@ -131,4 +133,59 @@ m = findobj(f,'Tag','experiment'); verifyNumElements(t,m.Items,2);
 m.Value = 2; m.ValueChangedFcn(m,[]);
 axesList = findall(f,'Tag','fitBand'); verifyNumElements(t,axesList,2);
 limits = vertcat(axesList.XLim); verifyEqual(t,sortrows(limits),[1400 2000;3500 4000]);
+end
+
+function testIndependentViewsAndDisplayOffsets(t)
+data = t.TestData.data; defs = t.TestData.defs; refs = t.TestData.refs;
+% A sample peak much taller than the gas line must not set the fit scale.
+data(:,2) = data(:,2) + 10*line(data(:,1),25,0.3);
+ex = ir.Experiment('strong_sample.dpt',data,defs,refs,4);
+other = ir.Experiment('other.dpt',t.TestData.data,defs,refs,4);
+other.edit(1,1,0);
+f = ir_review({ex,other}); t.addTeardown(@() close(f));
+axesList = bandsInOrder(f); verifyBandDisplay(t,axesList,ex.view(1),1);
+zoom = [19 22 -0.08 0.18; 49 53 -0.04 0.12];
+otherY = axesList(2).YLim;
+set(axesList(1),'XLim',zoom(1,1:2),'YLim',zoom(1,3:4));
+verifyEqual(t,[axesList(2).XLim axesList(2).YLim],[defs(1).fit(2,:) otherY]);
+set(axesList(2),'XLim',zoom(2,1:2),'YLim',zoom(2,3:4));
+% A manual amplitude edit redraws every curve while preserving both windows.
+buttons = findobj(f,'Text','+'); plus = buttons(arrayfun(@(b) b.Layout.Row==2,buttons));
+plus.ButtonPushedFcn(plus,[]);
+verifyEqual(t,[vertcat(axesList.XLim) vertcat(axesList.YLim)],zoom);
+m = findobj(f,'Tag','method'); m.Value = 2; m.ValueChangedFcn(m,[]);
+verifyBandDisplay(t,bandsInOrder(f),ex.view(2),-1);
+m.Value = 1; m.ValueChangedFcn(m,[]);
+axesList = bandsInOrder(f); verifyEqual(t,[vertcat(axesList.XLim) vertcat(axesList.YLim)],zoom);
+selector = findobj(f,'Tag','experiment'); selector.Value = 2; selector.ValueChangedFcn(selector,[]);
+axesList = bandsInOrder(f); verifyEqual(t,vertcat(axesList.XLim),defs(1).fit);
+verifyBandDisplay(t,axesList,other.view(1),0);
+selector.Value = 1; selector.ValueChangedFcn(selector,[]);
+axesList = bandsInOrder(f); verifyEqual(t,[vertcat(axesList.XLim) vertcat(axesList.YLim)],zoom);
+fit = findobj(f,'Tag','refit'); fit.ButtonPushedFcn(fit,[]);
+verifyEqual(t,vertcat(axesList.XLim),zoom(:,1:2));
+verifyBandDisplay(t,axesList,ex.view(1),1);
+fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
+full = findall(groot,'Type','figure','Name','Полный спектр');
+curve = findobj(full(1),'Tag','corrected');
+verifyEqual(t,curve.YData(:),ex.corrected()-0.1*(max(ex.Raw)-min(ex.Raw)),'AbsTol',1e-12);
+selector.Value = 2; selector.ValueChangedFcn(selector,[]);
+verifyEqual(t,curve.YData(:),other.corrected()-0.1*(max(other.Raw)-min(other.Raw)),'AbsTol',1e-12);
+end
+
+function axesList = bandsInOrder(f)
+axesList = findall(f,'Tag','fitBand');
+[~,order] = sort(arrayfun(@(ax) ax.XLim(1),axesList)); axesList = axesList(order);
+end
+
+function verifyBandDisplay(t,axesList,views,coefficientSign)
+for j=1:numel(views)
+    v = views(j); amplitude = max(abs(v.model)); scale = amplitude;
+    if amplitude==0, scale = max(abs(v.measured)); end
+    verifyEqual(t,axesList(j).YLim,[-1.5 1.5]*scale,'AbsTol',1e-12);
+    expected = v.residual-coefficientSign*0.1*amplitude;
+    curve = findobj(axesList(j),'Tag','residual'); dots = findobj(axesList(j),'Tag','excluded');
+    verifyEqual(t,curve.YData(:),expected,'AbsTol',1e-12);
+    verifyEqual(t,dots.YData(:),expected(~v.keep),'AbsTol',1e-12);
+end
 end
