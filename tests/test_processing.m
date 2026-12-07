@@ -76,3 +76,40 @@ before = e.corrected(); e.edit(3,1,0); after = e.corrected();
 verifyGreaterThan(t,norm(after-before),0.1);
 verifyEqual(t,e.inputFor(1),data(:,2)); e.refit(2); verifyFalse(t,e.Stages(2).stale);
 end
+
+function testReviewAndExport(t)
+folder = tempname; mkdir(folder); t.addTeardown(@() rmdir(folder,'s'));
+cfg = ir_config(); defs = t.TestData.defs;
+cfg.waterFit = defs(1).fit; cfg.waterApply = defs(1).apply;
+cfg.methaneFit = defs(2).fit; cfg.methaneApply = defs(2).apply;
+cfg.iceFit = defs(3).fit; cfg.peakHalfWidth = 4;
+cfg.waterRef = fullfile(folder,'water.txt'); cfg.methaneRef = fullfile(folder,'methane.txt');
+cfg.iceRefs = {fullfile(folder,'ice1.txt'),fullfile(folder,'ice2.txt')};
+refs = t.TestData.refs;
+writematrix(refs{1}{1},cfg.waterRef); writematrix(refs{2}{1},cfg.methaneRef);
+for j=1:2, writematrix(refs{3}{j},cfg.iceRefs{j}); end
+paths = {fullfile(folder,'first.dpt'),fullfile(folder,'second.dat')};
+writematrix(t.TestData.data,paths{1},'FileType','text');
+writematrix(flipud(t.TestData.data),paths{2},'FileType','text');
+f = ir_correct(cfg,paths); t.addTeardown(@() close(f));
+m = findobj(f,'Tag','method'); expMenu = findobj(f,'Tag','experiment');
+fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,4);
+shift = fields(arrayfun(@(h) abs(h.Value-0.17)<0.035,fields)); verifyNumElements(t,shift,1);
+shift.Value = 0.3; shift.ValueChangedFcn(shift,[]);
+checks = findobj(f,'Type','uicheckbox'); verifyEqual(t,sum([checks.Value]),3);
+fitButton = findobj(f,'Tag','refit'); fitButton.ButtonPushedFcn(fitButton,[]);
+verifyEqual(t,shift.Value,0.3);
+expMenu.Value = 2; expMenu.ValueChangedFcn(expMenu,[]);
+checks = findobj(f,'Type','uicheckbox'); verifyTrue(t,all([checks.Value]));
+m.Value = 3; m.ValueChangedFcn(m,[]);
+verifyNumElements(t,findobj(f,'Type','uinumericeditfield'),2);
+fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
+full = findall(groot,'Type','figure','Name','Полный спектр'); verifyNotEmpty(t,full);
+verifyEqual(t,numel(findobj(full(1),'Type','line')),2);
+ex = ir.Experiment(paths{2},flipud(t.TestData.data),defs,refs,4);
+dest = fullfile(folder,'result.txt'); ir.saveSpectrum(ex,dest);
+readback = ir.readSpectrum(dest,''); verifyEqual(t,readback,[ex.X,ex.corrected()],'AbsTol',1e-14);
+verifyEqual(t,ir.outputName('run.1'),'run.1_AW_AM_I_corr.txt');
+pathsOut = ir.batchNames({ex,ex},folder); verifyNotEqual(t,pathsOut{1},pathsOut{2});
+ir.saveSpectrum(ex,pathsOut{1}); next = ir.batchNames({ex},folder); verifyEqual(t,next{1},pathsOut{2});
+end
