@@ -1,0 +1,78 @@
+function tests = test_processing
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(t)
+cfg = ir_config();
+cfg.waterFit = [12 28;44 60]; cfg.waterApply = [9 31;41 63];
+cfg.methaneFit = [74 90;112 128]; cfg.methaneApply = [71 93;109 131];
+cfg.iceFit = [145 195];
+t.TestData.defs = ir.definitions(cfg);
+x = (0:0.1:200)'; xr = (0:0.025:200)';
+w = 0.18; f = 1.32; widened = hypot(w,f); offset = [0.17 -0.23];
+water = line(xr,20,w)+0.75*line(xr,52,w);
+methane = line(xr,82,w)+0.6*line(xr,120,w);
+a = 3*w/widened*(line(x,20+offset(1),widened)+0.75*line(x,52+offset(2),widened));
+b = -2*w/widened*(line(x,82-0.18,widened)+0.6*line(x,120+0.12,widened));
+ice1 = line(x,160,6); ice2 = line(x,182,9);
+t.TestData.refs = {{[xr water]},{[xr methane]},{[x ice1],[x ice2]}};
+t.TestData.base = 0.1+0.0004*x;
+t.TestData.data = [x,t.TestData.base+a+b+0.6*ice1+1.25*ice2];
+t.TestData.water = [3 f offset];
+end
+
+function v = line(x,center,width)
+v = exp(-4*log(2)*((x-center)/width).^2);
+end
+
+function testGasShapeAndBoundaries(t)
+x = t.TestData.data(:,1); d = t.TestData.defs(1); refs = t.TestData.refs{1};
+b = ir.prepare(x,d,refs); p = t.TestData.water;
+got = zeros(size(x));
+for j=1:2
+    idx = b(j).apply;
+    got(idx) = b(j).model(p,x(idx));
+end
+w = 0.18; f = hypot(p(2),w);
+expected = p(1)*w/f*(line(x,20+p(3),f)+0.75*line(x,52+p(4),f));
+verifyEqual(t,got,expected,'AbsTol',1e-4);
+verifyEqual(t,got(x<9 | (x>31 & x<41) | x>63),zeros(nnz(x<9 | (x>31 & x<41) | x>63),1));
+end
+
+function testTwoIceReferencesAndCubic(t)
+data = t.TestData.data; x = data(:,1); d = t.TestData.defs(3);
+b = ir.prepare(x,d,t.TestData.refs{3}); q = b.x; n = numel(q);
+f = 0.3 + ((q-170)/35).^3;
+y = zeros(size(x)); y(b.indices) = f+b.model([0.6 1.25],q);
+[~,~,res,base] = ir.fitView(y,b,[0.6 1.25],false,true(n,1));
+verifyEqual(t,base,f,'AbsTol',1e-12); verifyLessThan(t,norm(res,inf),1e-12);
+end
+
+function testPeakAndThirdWaterBand(t)
+x = (1:201)'; keep = ir.peakMask(line(x,100,3),6);
+verifyFalse(t,any(keep(94:106))); verifyTrue(t,keep(20));
+cfg = ir_config(); cfg.waterFit(end+1,:)=[450 700]; cfg.waterApply(end+1,:)=[450 700];
+d = ir.definitions(cfg); verifyNumElements(t,d(1).start,5);
+cfg.waterApply(end,:)=[450 1500]; verifyError(t,@() ir.definitions(cfg),'ir:ranges');
+end
+
+function testBatchStateAndRefit(t)
+defs = t.TestData.defs; data = flipud(t.TestData.data);
+e = ir.Experiment('scan.0',data,defs,t.TestData.refs,4);
+verifyEqual(t,e.X,data(:,1));
+verifyEqual(t,e.Stages(1).current,t.TestData.water,'AbsTol',0.035);
+verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.12],'AbsTol',0.035);
+verifyEqual(t,e.Stages(3).current,[0.6 1.25],'AbsTol',0.015);
+verifyEqual(t,e.corrected(),flipud(t.TestData.base),'AbsTol',0.008);
+originalAnchor = e.Stages(1).anchor;
+e.edit(1,3,0.27); verifyFalse(t,e.Stages(1).free(3));
+verifyTrue(t,e.Stages(2).stale); verifyTrue(t,e.Stages(3).stale);
+e.refit(1); verifyEqual(t,e.Stages(1).current(3),0.27);
+verifyEqual(t,e.Stages(1).anchor,originalAnchor);
+e.adopt(1); saved = e.Stages(1).current;
+e.edit(1,1,1); e.reset(1); verifyEqual(t,e.Stages(1).current,saved);
+verifyTrue(t,all(e.Stages(1).free));
+before = e.corrected(); e.edit(3,1,0); after = e.corrected();
+verifyGreaterThan(t,norm(after-before),0.1);
+verifyEqual(t,e.inputFor(1),data(:,2)); e.refit(2); verifyFalse(t,e.Stages(2).stale);
+end
