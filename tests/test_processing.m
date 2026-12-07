@@ -129,5 +129,6 @@ function testDemo(t)
 f = ir_demo(); t.addTeardown(@() close(f));
 m = findobj(f,'Tag','experiment'); verifyNumElements(t,m.Items,2);
 m.Value = 2; m.ValueChangedFcn(m,[]);
-verifyNumElements(t,findobj(f,'Type','uiaxes'),2);
+axesList = findall(f,'Tag','fitBand'); verifyNumElements(t,axesList,2);
+limits = vertcat(axesList.XLim); verifyEqual(t,sortrows(limits),[1400 2000;3500 4000]);
 end

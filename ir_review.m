@@ -50,7 +50,7 @@ switchView(); fig.Visible = 'on';
         axesList = gobjects(1,count); curves = gobjects(count,4);
         [~,order] = sort(d.fit(:,2),'descend');
         for col=1:count
-            j = order(col); ax = uiaxes(plotGrid); ax.Layout.Column = col;
+            j = order(col); ax = uiaxes(plotGrid,'Tag','fitBand'); ax.Layout.Column = col;
             ax.XDir = 'reverse'; ax.Box = 'on'; ax.XGrid = 'on'; ax.YGrid = 'on';
             xlabel(ax,'Волновое число, см⁻¹');
             if col==1, ylabel(ax,'Поглощение'); end
