@@ -13,7 +13,7 @@ if nargin<2
 end
 paths = cellstr(string(paths));
 if isempty(paths), return; end
-for name = {'esfit','LASLS_CL','sgolayfilt','findpeaks'}
+for name = {'esfit','LASLS_CL','findpeaks'}
     if isempty(which(name{1}))
         error('ir:dependency','Не найдена функция %s. Проверьте раздел «Установка» в README.',name{1});
     end
@@ -29,7 +29,7 @@ for i=1:numel(paths)
     drawnow;
     try
         data = ir.readSpectrum(paths{i},cfg.opusReader);
-        ex = ir.Experiment(paths{i},data,defs,refs,cfg.peakHalfWidth);
+        ex = ir.Experiment(paths{i},data,defs,refs);
         experiments{end+1} = ex; %#ok<AGROW>
     catch err
         failures{end+1} = sprintf('%s%s — %s',stem,ext,err.message); %#ok<AGROW>

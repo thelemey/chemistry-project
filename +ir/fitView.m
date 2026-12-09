@@ -1,16 +1,19 @@
-function [measured, model, residual, baseline] = fitView(y, band, p, isGas, keep)
-raw = y(band.indices);
+function [measured, model, residual, baseline] = fitView(y,band,p,d,keep)
+% Use the same model for plotting and for the esfit objective.
+measured = y(band.indices);
 model = band.model(p,band.x);
-r = raw-model;
-if isGas
-    baseline = LASLS_CL(r,[1 numel(r)],0.5,1e5,100,0,50,1e-6);
+if d.gas
+    % Split the band into disjoint runs so only peak regions get the local
+    % asymmetry and curvature penalty. With all points kept this is the prefit.
+    starts = [1; find(diff(keep)~=0)+1];
+    intervals = [starts,[starts(2:end)-1;numel(keep)]];
+    peak = ~keep(starts);
+    pVals = repmat(0.5,size(starts)); pVals(peak) = d.peaks.localP;
+    lambda = repmat(1e5,size(starts)); lambda(peak) = d.peaks.localLambda;
+    baseline = LASLS_CL(measured-model,intervals,pVals,lambda,100,0,50,1e-6);
+    model = model+baseline;
 else
-    % Profile out the cubic ice baseline on the points used for fitting.
-    if nnz(keep)<4, error('ir:mask','Для кубической линии льда нужны четыре точки.'); end
-    u = 2*(band.x-band.x(1))/(band.x(end)-band.x(1))-1;
-    polynomial = polyfit(u(keep),r(keep),3);
-    baseline = polyval(polynomial,u);
+    baseline = zeros(size(measured));
 end
-measured = raw-baseline;
 residual = measured-model;
 end

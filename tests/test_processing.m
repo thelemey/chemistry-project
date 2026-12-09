@@ -11,14 +11,14 @@ cfg.methaneFit = [74 90;112 128]; cfg.methaneApply = [71 93;109 131];
 cfg.iceFit = [145 195];
 t.TestData.defs = ir.definitions(cfg);
 x = (0:0.1:200)'; xr = (0:0.025:200)';
-w = 0.18; f = 1.32; widened = hypot(w,f); offset = [0.17 -0.56];
+w = 0.18; f = 1.32; widened = hypot(w,f); offset = [0.17 -0.81];
 water = line(xr,20,w)+0.75*line(xr,52,w);
 methane = line(xr,82,w)+0.6*line(xr,120,w);
 a = 3*w/widened*(line(x,20+offset(1),widened)+0.75*line(x,52+offset(2),widened));
-b = -2*w/widened*(line(x,82-0.18,widened)+0.6*line(x,120+0.55,widened));
+b = -2*w/widened*(line(x,82-0.18,widened)+0.6*line(x,120+0.82,widened));
 ice1 = line(x,160,6); ice2 = line(x,182,9);
 t.TestData.refs = {{[xr water]},{[xr methane]},{[x ice1],[x ice2]}};
-t.TestData.base = 0.1+0.0004*x;
+t.TestData.base = (0.1+0.0004*x).*(x<140); % known gas baseline, zero in the ice fit window
 t.TestData.data = [x,t.TestData.base+a+b+0.6*ice1+1.25*ice2];
 t.TestData.water = [3 f offset];
 end
@@ -41,31 +41,39 @@ verifyEqual(t,got,expected,'AbsTol',1e-4);
 verifyEqual(t,got(x<9 | (x>31 & x<41) | x>63),zeros(nnz(x<9 | (x>31 & x<41) | x>63),1));
 end
 
-function testTwoIceReferencesAndCubic(t)
+function testIceRetainsBackground(t)
 data = t.TestData.data; x = data(:,1); d = t.TestData.defs(3);
 b = ir.prepare(x,d,t.TestData.refs{3}); q = b.x; n = numel(q);
 f = 0.3 + ((q-170)/35).^3;
 y = zeros(size(x)); y(b.indices) = f+b.model([0.6 1.25],q);
-[~,~,res,base] = ir.fitView(y,b,[0.6 1.25],false,true(n,1));
-verifyEqual(t,base,f,'AbsTol',1e-12); verifyLessThan(t,norm(res,inf),1e-12);
+[measured,model,res,base] = ir.fitView(y,b,[0.6 1.25],d,true(n,1));
+verifyEqual(t,base,zeros(n,1)); verifyEqual(t,res,f,'AbsTol',1e-12);
+verifyEqual(t,measured,y(b.indices)); verifyEqual(t,model,b.model([0.6 1.25],q));
+R = [b.model([1 0],q) b.model([0 1],q)]; expected = R\measured;
+p = ir.optimize(y,b,d,d.start,[true true],{true(n,1)});
+verifyEqual(t,p,expected','AbsTol',1e-3);
 end
 
 function testPeakAndThirdWaterBand(t)
-x = (1:201)'; keep = ir.peakMask(line(x,100,3),6);
-verifyFalse(t,any(keep(94:106))); verifyTrue(t,keep(20));
+x = (0:0.1:55)'; cfg = ir_config(); settings = cfg.peaks; settings.heightUnit = 1;
+r = 12*line(x,10,2) + 9*line(x,35,3);
+keep = ir.peakMask(x,r,settings);
+verifyEqual(t,~keep,abs(x-10)<=3*2/sqrt(8*log(2)));
+settings.heightUnit = 2; verifyTrue(t,all(ir.peakMask(x,r,settings)));
+
 cfg = ir_config(); cfg.waterFit(end+1,:)=[450 700]; cfg.waterApply(end+1,:)=[450 700];
 d = ir.definitions(cfg); verifyNumElements(t,d(1).start,5);
-verifyEqual(t,d(1).lower(3:end),[-0.6 -0.6 -0.6]); verifyEqual(t,d(1).upper(3:end),[0.6 0.6 0.6]);
-verifyEqual(t,d(2).lower(3:end),[-0.6 -0.6]); verifyEqual(t,d(2).upper(3:end),[0.6 0.6]);
+verifyEqual(t,d(1).lower(3:end),[-1 -1 -1]); verifyEqual(t,d(1).upper(3:end),[1 1 1]);
+verifyEqual(t,d(2).lower(3:end),[-1 -1]); verifyEqual(t,d(2).upper(3:end),[1 1]);
 cfg.waterApply(end,:)=[450 1500]; verifyError(t,@() ir.definitions(cfg),'ir:ranges');
 end
 
 function testBatchStateAndRefit(t)
 defs = t.TestData.defs; data = flipud(t.TestData.data);
-e = ir.Experiment('scan.0',data,defs,t.TestData.refs,4);
+e = ir.Experiment('scan.0',data,defs,t.TestData.refs);
 verifyEqual(t,e.X,data(:,1));
 verifyEqual(t,e.Stages(1).current,t.TestData.water,'AbsTol',0.035);
-verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.55],'AbsTol',0.035);
+verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.82],'AbsTol',0.035);
 verifyEqual(t,e.Stages(3).current,[0.6 1.25],'AbsTol',0.015);
 verifyEqual(t,e.corrected(),flipud(t.TestData.base),'AbsTol',0.008);
 originalAnchor = e.Stages(1).anchor;
@@ -86,7 +94,7 @@ folder = tempname; mkdir(folder); t.addTeardown(@() rmdir(folder,'s'));
 cfg = ir_config(); defs = t.TestData.defs;
 cfg.waterFit = defs(1).fit; cfg.waterApply = defs(1).apply;
 cfg.methaneFit = defs(2).fit; cfg.methaneApply = defs(2).apply;
-cfg.iceFit = defs(3).fit; cfg.peakHalfWidth = 4;
+cfg.iceFit = defs(3).fit;
 cfg.waterRef = fullfile(folder,'water.txt'); cfg.methaneRef = fullfile(folder,'methane.txt');
 cfg.iceRefs = {fullfile(folder,'ice1.txt'),fullfile(folder,'ice2.txt')};
 refs = t.TestData.refs;
@@ -100,26 +108,26 @@ m = findobj(f,'Tag','method'); expMenu = findobj(f,'Tag','experiment');
 fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,4);
 shift = fields(arrayfun(@(h) abs(h.Value-0.17)<0.035,fields)); verifyNumElements(t,shift,1);
 shift.Value = 0.3; shift.ValueChangedFcn(shift,[]);
-checks = findobj(f,'Type','uicheckbox'); verifyEqual(t,sum([checks.Value]),3);
+checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),3);
 fitButton = findobj(f,'Tag','refit'); fitButton.ButtonPushedFcn(fitButton,[]);
 verifyEqual(t,shift.Value,0.3);
 row = shift.Layout.Row;
-sliders = findobj(f,'Type','uislider'); slider = sliders(arrayfun(@(h) isequal(h.Layout.Row,row),sliders));
-slider.Value = -0.12; slider.ValueChangedFcn(slider,[]); verifyEqual(t,shift.Value,-0.12);
+verifyEmpty(t,findobj(f,'Type','uislider'));
+verifyEqual(t,shift.Layout.Column,2); verifyTrue(t,all(arrayfun(@(h) h.Layout.Column==3,checks)));
 plus = findobj(f,'Text','++'); plus = plus(arrayfun(@(h) isequal(h.Layout.Row,row),plus));
-plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,-0.07,'AbsTol',1e-12);
+plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,0.55,'AbsTol',1e-12);
 adopt = findobj(f,'Text','Текущие → исходные'); adopt.ButtonPushedFcn(adopt,[]);
 shift.Value = 0.1; shift.ValueChangedFcn(shift,[]);
 reset = findobj(f,'Text','Сбросить'); reset.ButtonPushedFcn(reset,[]);
-verifyEqual(t,shift.Value,-0.07,'AbsTol',1e-12); verifyTrue(t,all([checks.Value]));
+verifyEqual(t,shift.Value,0.55,'AbsTol',1e-12); verifyTrue(t,all([checks.Value]));
 expMenu.Value = 2; expMenu.ValueChangedFcn(expMenu,[]);
-checks = findobj(f,'Type','uicheckbox'); verifyTrue(t,all([checks.Value]));
+checks = findobj(f,'Tag','varyParam'); verifyTrue(t,all([checks.Value]));
 m.Value = 3; m.ValueChangedFcn(m,[]);
 verifyNumElements(t,findobj(f,'Type','uinumericeditfield'),2);
 fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
 full = findall(groot,'Type','figure','Name','Полный спектр'); verifyNotEmpty(t,full);
 verifyEqual(t,numel(findobj(full(1),'Type','line')),2);
-ex = ir.Experiment(paths{2},flipud(t.TestData.data),defs,refs,4);
+ex = ir.Experiment(paths{2},flipud(t.TestData.data),defs,refs);
 dest = fullfile(folder,'result.txt'); ir.saveSpectrum(ex,dest);
 readback = ir.readSpectrum(dest,''); verifyEqual(t,readback,[ex.X,ex.corrected()],'AbsTol',1e-14);
 verifyEqual(t,ir.outputName('run.1'),'run.1_AW_AM_I_corr.txt');
@@ -139,8 +147,8 @@ function testIndependentViewsAndDisplayOffsets(t)
 data = t.TestData.data; defs = t.TestData.defs; refs = t.TestData.refs;
 % A sample peak much taller than the gas line must not set the fit scale.
 data(:,2) = data(:,2) + 10*line(data(:,1),25,0.3);
-ex = ir.Experiment('strong_sample.dpt',data,defs,refs,4);
-other = ir.Experiment('other.dpt',t.TestData.data,defs,refs,4);
+ex = ir.Experiment('strong_sample.dpt',data,defs,refs);
+other = ir.Experiment('other.dpt',t.TestData.data,defs,refs);
 other.edit(1,1,0);
 f = ir_review({ex,other}); t.addTeardown(@() close(f));
 axesList = bandsInOrder(f); verifyBandDisplay(t,axesList,ex.view(1),1);
@@ -168,9 +176,9 @@ verifyBandDisplay(t,axesList,ex.view(1),1);
 fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
 full = findall(groot,'Type','figure','Name','Полный спектр');
 curve = findobj(full(1),'Tag','corrected');
-verifyEqual(t,curve.YData(:),ex.corrected()-0.1*(max(ex.Raw)-min(ex.Raw)),'AbsTol',1e-12);
+verifyEqual(t,curve.YData(:),ex.corrected()-0.05*(max(ex.Raw)-min(ex.Raw)),'AbsTol',1e-12);
 selector.Value = 2; selector.ValueChangedFcn(selector,[]);
-verifyEqual(t,curve.YData(:),other.corrected()-0.1*(max(other.Raw)-min(other.Raw)),'AbsTol',1e-12);
+verifyEqual(t,curve.YData(:),other.corrected()-0.05*(max(other.Raw)-min(other.Raw)),'AbsTol',1e-12);
 end
 
 function axesList = bandsInOrder(f)
@@ -183,9 +191,52 @@ for j=1:numel(views)
     v = views(j); amplitude = max(abs(v.model)); scale = amplitude;
     if amplitude==0, scale = max(abs(v.measured)); end
     verifyEqual(t,axesList(j).YLim,[-1.5 1.5]*scale,'AbsTol',1e-12);
-    expected = v.residual-coefficientSign*0.1*amplitude;
+    expected = v.residual-coefficientSign*0.2*(max(v.model)-min(v.model));
     curve = findobj(axesList(j),'Tag','residual'); dots = findobj(axesList(j),'Tag','excluded');
     verifyEqual(t,curve.YData(:),expected,'AbsTol',1e-12);
     verifyEqual(t,dots.YData(:),expected(~v.keep),'AbsTol',1e-12);
 end
+end
+
+function testGasModelProtectsBaselineAtSamplePeak(t)
+x = t.TestData.data(:,1); d = t.TestData.defs(1); bands = ir.prepare(x,d,t.TestData.refs{1});
+b = bands(1); q = b.x; p = t.TestData.water; truth = 0.1+0.001*q;
+gas = b.model(p,q); y = zeros(size(x)); y(b.indices) = truth+gas+8*line(q,25,0.55);
+allPoints = true(size(q)); [~,~,r,preBase] = ir.fitView(y,b,p,d,allPoints);
+keep = ir.peakMask(q,r,d.peaks); verifyFalse(t,keep(q==25));
+[measured,model,res,base] = ir.fitView(y,b,p,d,keep);
+verifyEqual(t,measured,y(b.indices)); verifyEqual(t,model,gas+base);
+verifyEqual(t,res,measured-model);
+verifyLessThan(t,abs(base(q==25)-truth(q==25)),0.1*abs(preBase(q==25)-truth(q==25)));
+end
+
+function testExcludeBand(t)
+defs = t.TestData.defs; data = t.TestData.data; x = data(:,1);
+first = x>=74 & x<=90; data(first,2) = data(first,2)-2*line(x(first),82-0.18,1.33);
+e = ir.Experiment('two-bands.txt',data,defs,t.TestData.refs);
+f = ir_review({e}); t.addTeardown(@() close(f));
+m = findobj(f,'Tag','method'); m.Value = 2; m.ValueChangedFcn(m,[]);
+regions = findobj(f,'Tag','includeBand'); [~,order] = sort([regions.UserData]); regions = regions(order);
+verifyTrue(t,all([regions.Value])); before = e.corrected();
+ax = bandsInOrder(f); residual = findobj(ax(1),'Tag','residual'); drawn = residual.YData;
+regions(1).Value = false; regions(1).ValueChangedFcn(regions(1),[]);
+verifyEqual(t,e.corrected(),before); verifyEqual(t,residual.YData,drawn);
+verifyEqual(t,e.Stages(2).included,[false true]); verifyFalse(t,e.Stages(2).free(3));
+params = findobj(f,'Tag','varyParam'); shift1 = params(arrayfun(@(h) h.Layout.Row==4,params));
+verifyEqual(t,shift1.Enable,matlab.lang.OnOffSwitchState.off);
+e.reset(2); verifyFalse(t,e.Stages(2).free(3));
+e.vary(2,3,true); verifyFalse(t,e.Stages(2).free(3));
+s = e.Stages(2); expected = ir.optimize(e.inputFor(2),s.bands(2),defs(2),s.current,s.free,s.mask(2));
+fit = findobj(f,'Tag','refit'); fit.ButtonPushedFcn(fit,[]);
+verifyEqual(t,e.Stages(2).current,expected,'AbsTol',1e-6);
+verifyEqual(t,e.Stages(2).current(3),s.current(3));
+regions(2).Value = false; regions(2).ValueChangedFcn(regions(2),[]);
+verifyEqual(t,fit.Enable,matlab.lang.OnOffSwitchState.off);
+regions(1).Value = true; regions(1).ValueChangedFcn(regions(1),[]);
+verifyEqual(t,shift1.Enable,matlab.lang.OnOffSwitchState.on); verifyFalse(t,shift1.Value);
+m.Value = 3; m.ValueChangedFcn(m,[]); iceRegion = findobj(f,'Tag','includeBand');
+iceRegion.Value = false; iceRegion.ValueChangedFcn(iceRegion,[]);
+verifyEqual(t,fit.Enable,matlab.lang.OnOffSwitchState.off);
+m.Value = 2; m.ValueChangedFcn(m,[]);
+verifyEqual(t,e.Stages(2).included,[true false]); verifyNumElements(t,bandsInOrder(f),2);
 end

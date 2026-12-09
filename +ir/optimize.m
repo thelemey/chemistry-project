@@ -12,11 +12,11 @@ raw = cell(size(bands));
 noiseScale = cell(size(bands));
 for k=1:numel(bands)
     if nnz(keep{k}) < 5
-        error('ir:mask','%s: после маскирования в окне %g–%g см⁻¹ осталось меньше 5 точек.',d.name,d.fit(k,:));
+        error('ir:mask','%s: после маскирования в окне %g–%g см⁻¹ осталось меньше 5 точек.',d.name,bands(k).x([1 end]));
     end
     v = y(bands(k).indices);
     raw{k} = v(keep{k});
-    noiseScale{k} = diff(v);
+    noiseScale{k} = diff(raw{k});
 end
 target = vertcat(raw{:});
 if numel(target)<=numel(active), error('ir:mask','Недостаточно точек для подбора.'); end
@@ -38,8 +38,7 @@ if any(~isfinite(p)), error('ir:fit','%s: esfit вернул неконечны�
         pars = unpack(q);
         values = cell(size(bands));
         for j=1:numel(bands)
-            [~,component,~,base] = ir.fitView(y,bands(j),pars,d.gas,keep{j});
-            v = component+base;
+            [~,v] = ir.fitView(y,bands(j),pars,d,keep{j});
             values{j} = v(keep{j});
         end
         predicted = vertcat(values{:})/scale;

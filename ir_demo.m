@@ -22,7 +22,7 @@ for i=1:2
     methane = gasLines(x,mCenters,width,-0.36*dilution(i)*referenceWidth/width,[-0.11 0.21]);
     ice = interp1(xr,0.32*ice1+0.21*ice2,x,'linear',0);
     y = base+sample+water+methane+ice+0.0003*sin(x*3.1+i);
-    ex{i} = ir.Experiment(sprintf('demo_%d.txt',i),[x y],defs,refs,cfg.peakHalfWidth);
+    ex{i} = ir.Experiment(sprintf('demo_%d.txt',i),[x y],defs,refs);
 end
 fig = ir_review(ex);
 end

@@ -21,14 +21,15 @@ uilabel(selectors,'Text','Метод');
 methodMenu = uidropdown(selectors,'Items',{experiments{1}.Defs.name}, ...
     'ItemsData',1:numel(experiments{1}.Defs),'Value',1, ...
     'ValueChangedFcn',@switchView,'Tag','method');
-plotGrid = uigridlayout(outer,[1 1]); plotGrid.Padding = [0 0 0 0];
+plotGrid = uigridlayout(outer,[2 1]); plotGrid.Padding = [0 0 0 0];
+plotGrid.RowHeight = {22,'1x'};
 key = uigridlayout(outer,[1 4]); key.Padding = [8 0 0 0];
 key.ColumnWidth = {'fit','fit','fit','fit'}; key.ColumnSpacing = 20;
 colors = [0.09 0.30 0.53; 0.81 0.30 0.07; 0.05 0.43 0.31; 0.40 0.40 0.40];
-labels = {'━ Эксперимент − базовая линия','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
+labels = {'━ Эксперимент','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
 for i=1:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
-params = uigridlayout(outer,[1 9]); params.Padding = [4 0 4 0];
-params.ColumnWidth = {155,88,100,42,42,'1x',42,42,86}; params.RowSpacing = 3;
+params = uigridlayout(outer,[1 7]); params.Padding = [4 0 4 0];
+params.ColumnWidth = {165,110,96,72,72,72,72}; params.RowSpacing = 3;
 actions = uigridlayout(outer,[1 6]); actions.Padding = [0 2 0 2];
 actions.ColumnWidth = {'fit','fit','fit','fit','fit','fit'};
 fitButton = uibutton(actions,'Text','Запустить фиттинг','ButtonPushedFcn',@doFit,'Tag','refit');
@@ -41,7 +42,7 @@ status = uilabel(outer,'Text','','FontColor',[0.22 0.26 0.29]);
 expIndex = 1; ex = experiments{expIndex}; k = 1;
 axesList = gobjects(0); curves = gobjects(0);
 savedLimits = cell(numel(experiments),numel(ex.Defs));
-fields = gobjects(0); sliders = gobjects(0); checks = gobjects(0); anchors = gobjects(0);
+fields = gobjects(0); checks = gobjects(0); regionChecks = gobjects(0);
 fullFig = []; fullAxes = []; fullCurves = gobjects(0);
 switchView(); fig.Visible = 'on';
 
@@ -50,10 +51,14 @@ switchView(); fig.Visible = 'on';
         expIndex = expMenu.Value; ex = experiments{expIndex}; k = methodMenu.Value; d = ex.Defs(k);
         delete(plotGrid.Children); delete(params.Children);
         count = size(d.fit,1); plotGrid.ColumnWidth = repmat({'1x'},1,count);
-        axesList = gobjects(1,count); curves = gobjects(count,4);
+        axesList = gobjects(1,count); curves = gobjects(count,4); regionChecks = gobjects(1,count);
         [~,order] = sort(d.fit(:,2),'descend');
         for col=1:count
-            j = order(col); ax = uiaxes(plotGrid,'Tag','fitBand'); ax.Layout.Column = col;
+            j = order(col);
+            regionChecks(j) = uicheckbox(plotGrid,'Text','Включать в фиттинг','Tag','includeBand', ...
+                'UserData',j,'Value',ex.Stages(k).included(j),'ValueChangedFcn',@(src,~) include(j,src.Value));
+            place(regionChecks(j),1,col);
+            ax = uiaxes(plotGrid,'Tag','fitBand'); place(ax,2,col);
             ax.XDir = 'reverse'; ax.Box = 'on'; ax.XGrid = 'on'; ax.YGrid = 'on';
             xlabel(ax,'Волновое число, см⁻¹');
             if col==1, ylabel(ax,'Поглощение'); end
@@ -66,32 +71,28 @@ switchView(); fig.Visible = 'on';
         end
         n = numel(d.start); params.RowHeight = [{24},repmat({30},1,n)];
         outer.RowHeight{4} = 27+33*n;
-        heads = {'Параметр','Исходное','Текущее','− круп.','− мал.','','+ мал.','+ круп.','Варьировать'};
+        heads = {'Параметр','Текущее','Варьировать','− круп.','− мал.','+ мал.','+ круп.'};
         for col=1:numel(heads)
-            if isempty(heads{col}), continue; end
             h = uilabel(params,'Text',heads{col},'FontWeight','bold'); place(h,1,col);
         end
-        fields = gobjects(1,n); sliders = gobjects(1,n); checks = gobjects(1,n); anchors = gobjects(1,n);
+        fields = gobjects(1,n); checks = gobjects(1,n);
         for iParam=1:n
             row = iParam+1; limits = [d.lower(iParam) d.upper(iParam)];
             place(uilabel(params,'Text',d.labels{iParam}),row,1);
-            anchors(iParam) = uilabel(params); place(anchors(iParam),row,2);
             h = uieditfield(params,'numeric','Limits',limits,'Value',ex.Stages(k).current(iParam), ...
                 'ValueDisplayFormat','%.7g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
-            fields(iParam) = h; place(h,row,3);
+            fields(iParam) = h; place(h,row,2);
+            h = uicheckbox(params,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
+            checks(iParam) = h; place(h,row,3);
             steps = [-d.coarse(iParam) -d.fine(iParam) d.fine(iParam) d.coarse(iParam)];
-            cols = [4 5 7 8]; captions = {'−−','−','+','++'};
+            cols = 4:7; captions = {'−−','−','+','++'};
             for b=1:4
                 h = uibutton(params,'Text',captions{b}, ...
                     'Tooltip',sprintf('%+g',steps(b)), ...
                     'ButtonPushedFcn',@(~,~) step(iParam,steps(b)));
                 place(h,row,cols(b));
             end
-            h = uislider(params,'Limits',limits,'Value',ex.Stages(k).current(iParam), ...
-                'MajorTicks',[],'MinorTicks',[],'ValueChangedFcn',@(src,~) change(iParam,src.Value));
-            sliders(iParam) = h; place(h,row,6);
-            h = uicheckbox(params,'Text','','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
-            checks(iParam) = h; place(h,row,9);
+
         end
         limits = savedLimits{expIndex,k};
         if isempty(limits), refresh(true); else, refresh(false,limits); end
@@ -109,7 +110,7 @@ switchView(); fig.Visible = 'on';
         end
         for j=1:numel(views)
             v = views(j); amplitude = max(abs(v.model));
-            shownResidual = v.residual - coefficientSign*0.1*amplitude;
+            shownResidual = v.residual - coefficientSign*0.2*(max(v.model)-min(v.model));
             values = {v.measured,v.model,shownResidual};
             for lineIdx=1:3
                 set(curves(j,lineIdx),'XData',v.x,'YData',values{lineIdx});
@@ -124,13 +125,15 @@ switchView(); fig.Visible = 'on';
                 limits(j,3:4) = [-1.5 1.5]*scale;
             end
             set(axesList(j),'XLim',limits(j,1:2),'YLim',limits(j,3:4));
-            used = used+nnz(v.keep); total = total+numel(v.keep);
+            if s.included(j), used = used+nnz(v.keep); end
+            total = total+numel(v.keep);
         end
         for j=1:numel(s.current)
-            anchors(j).Text = sprintf('%.7g',s.anchor(j)); fields(j).Value = s.current(j);
-            sliders(j).Value = s.current(j); checks(j).Value = s.free(j);
+            fields(j).Value = s.current(j); fields(j).Tooltip = sprintf('Исходное: %.7g',s.anchor(j));
+            checks(j).Value = s.free(j);
+            checks(j).Enable = matlab.lang.OnOffSwitchState(~ex.Defs(k).gas || j<=2 || s.included(j-2));
         end
-        fitButton.Enable = matlab.lang.OnOffSwitchState(any(s.free));
+        fitButton.Enable = matlab.lang.OnOffSwitchState(any(s.free) && any(s.included));
         status.Text = sprintf('В подгонке %d из %d точек.',used,total);
         if s.stale
             status.Text = [status.Text '  Предыдущий этап изменён. Подгонка обновит маску и отмеченные параметры.'];
@@ -145,7 +148,11 @@ switchView(); fig.Visible = 'on';
         change(i,min(d.upper(i),max(d.lower(i),value)));
     end
     function vary(i,enabled)
-        ex.vary(k,i,enabled); fitButton.Enable = matlab.lang.OnOffSwitchState(any(ex.Stages(k).free));
+        ex.vary(k,i,enabled);
+        s = ex.Stages(k); fitButton.Enable = matlab.lang.OnOffSwitchState(any(s.free) && any(s.included));
+    end
+    function include(j,enabled)
+        ex.includeBand(k,j,enabled); refresh(false);
     end
     function resetParams(~,~)
         ex.reset(k); refresh(false);
@@ -170,7 +177,7 @@ switchView(); fig.Visible = 'on';
             xlabel(fullAxes,'Волновое число, см⁻¹'); ylabel(fullAxes,'Поглощение');
             fullCurves(1) = plot(fullAxes,NaN,NaN,'Color',colors(1,:),'DisplayName','Исходный');
             fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:), ...
-                'DisplayName','После трёх коррекций (вниз на 10 % размаха)','Tag','corrected');
+                'DisplayName','После трёх коррекций (вниз на 5 % размаха)','Tag','corrected');
             legend(fullAxes,'show');
         else
             figure(fullFig);
@@ -181,12 +188,13 @@ switchView(); fig.Visible = 'on';
         if isempty(fullFig) || ~isvalid(fullFig), return; end
         title(fullAxes,names{expMenu.Value},'Interpreter','none');
         set(fullCurves(1),'XData',ex.X,'YData',ex.Raw);
-        offset = 0.1*(max(ex.Raw)-min(ex.Raw));
+        offset = 0.05*(max(ex.Raw)-min(ex.Raw));
         set(fullCurves(2),'XData',ex.X,'YData',ex.corrected()-offset);
     end
     function saveOne(~,~)
         start = fullfile(fileparts(ex.Path),ir.outputName(ex.Path));
         [file,folder] = uiputfile('*.txt','Сохранить скорректированный спектр',start);
+        figure(fig);  % restore the editor after the native save dialog
         if isequal(file,0), return; end
         path = fullfile(folder,file);
         % A manually selected destination must not replace any loaded input.
@@ -204,6 +212,7 @@ switchView(); fig.Visible = 'on';
     end
     function saveAll(~,~)
         folder = uigetdir(fileparts(ex.Path),'Куда сохранить скорректированные спектры?');
+        figure(fig);
         if isequal(folder,0), return; end
         paths = ir.batchNames(experiments,folder);
         for j=1:numel(paths)

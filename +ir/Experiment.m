@@ -7,12 +7,11 @@ classdef Experiment < handle
         Raw
         Defs
         Stages
-        HalfWidth
     end
     methods
-        function obj = Experiment(path,data,defs,refs,halfWidth)
+        function obj = Experiment(path,data,defs,refs,~)
             obj.Path = path; obj.X = data(:,1); obj.Raw = data(:,2);
-            obj.Defs = defs; obj.HalfWidth = halfWidth;
+            obj.Defs = defs;
             for k=1:numel(defs)
                 d = defs(k);
                 bands = ir.prepare(obj.X,d,refs{k});
@@ -25,7 +24,7 @@ classdef Experiment < handle
                 keep = obj.buildMask(y,bands,d,pre,allPoints);
                 auto = ir.optimize(y,bands,d,pre,free,keep);
                 stage = struct('bands',bands,'current',auto,'anchor',auto, ...
-                    'free',free,'mask',{keep},'stale',false);
+                    'free',free,'included',true(size(bands)),'mask',{keep},'stale',false);
                 if k==1, obj.Stages = stage; else, obj.Stages(k) = stage; end
             end
         end
@@ -47,7 +46,7 @@ classdef Experiment < handle
             views = struct('x',{},'measured',{},'model',{},'residual',{},'keep',{});
             for j=1:numel(s.bands)
                 band = s.bands(j);
-                [a,m,r] = ir.fitView(y,band,s.current,obj.Defs(k).gas,s.mask{j});
+                [a,m,r] = ir.fitView(y,band,s.current,obj.Defs(k),s.mask{j});
                 views(j) = struct('x',band.x,'measured',a,'model',m,'residual',r,'keep',s.mask{j});
             end
         end
@@ -59,35 +58,43 @@ classdef Experiment < handle
             obj.Stages(k).free(i) = false;
         end
         function vary(obj,k,i,enabled)
+            if obj.Defs(k).gas && i>2 && ~obj.Stages(k).included(i-2)
+                enabled = false;
+            end
             obj.Stages(k).free(i) = logical(enabled);
+        end
+        function includeBand(obj,k,j,enabled)
+            obj.Stages(k).included(j) = logical(enabled);
+            if obj.Defs(k).gas && ~enabled, obj.Stages(k).free(2+j) = false; end
         end
         function reset(obj,k)
             obj.setCurrent(k,obj.Stages(k).anchor);
             obj.Stages(k).free(:) = true;
+            if obj.Defs(k).gas, obj.Stages(k).free(3:end) = obj.Stages(k).included; end
         end
         function adopt(obj,k)
             obj.Stages(k).anchor = obj.Stages(k).current;
         end
         function refit(obj,k)
             s = obj.Stages(k); d = obj.Defs(k); y = obj.inputFor(k);
-            if ~any(s.free), return; end
+            if ~any(s.free) || ~any(s.included), return; end
             keep = s.mask;
             if s.stale
                 allPoints = arrayfun(@(b) true(size(b.x)),s.bands,'UniformOutput',false);
                 keep = obj.buildMask(y,s.bands,d,s.current,allPoints);
             end
-            p = ir.optimize(y,s.bands,d,s.current,s.free,keep);
+            p = ir.optimize(y,s.bands(s.included),d,s.current,s.free,keep(s.included));
             obj.setCurrent(k,p);
             obj.Stages(k).mask = keep;
             obj.Stages(k).stale = false;
         end
     end
     methods (Access=private)
-        function keep = buildMask(obj,y,bands,d,p,allPoints)
+        function keep = buildMask(~,y,bands,d,p,allPoints)
             keep = cell(size(bands));
             for j=1:numel(bands)
-                [~,~,r] = ir.fitView(y,bands(j),p,d.gas,allPoints{j});
-                keep{j} = ir.peakMask(r,obj.HalfWidth);
+                [~,~,r] = ir.fitView(y,bands(j),p,d,allPoints{j});
+                keep{j} = ir.peakMask(bands(j).x,r,d.peaks);
             end
         end
         function setCurrent(obj,k,p)
