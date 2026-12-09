@@ -111,16 +111,22 @@ f = ir_correct(cfg,paths); t.addTeardown(@() close(f));
 m = findobj(f,'Tag','method'); expMenu = findobj(f,'Tag','experiment');
 fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,4);
 shift = fields(arrayfun(@(h) abs(h.Value-0.17)<0.035,fields)); verifyNumElements(t,shift,1);
+anchors = findobj(f,'Tag','anchorParam'); verifyNumElements(t,anchors,4);
+anchor = anchors(arrayfun(@(h) h.Layout.Row==shift.Layout.Row,anchors));
+original = shift.Value; verifyEqual(t,str2double(anchor.Text),original,'AbsTol',1e-6);
 shift.Value = 0.3; shift.ValueChangedFcn(shift,[]);
+verifyEqual(t,str2double(anchor.Text),original,'AbsTol',1e-6);
 checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),3);
 fitButton = findobj(f,'Tag','refit'); fitButton.ButtonPushedFcn(fitButton,[]);
 verifyEqual(t,shift.Value,0.3);
 row = shift.Layout.Row;
 verifyEmpty(t,findobj(f,'Type','uislider'));
-verifyEqual(t,shift.Layout.Column,2); verifyTrue(t,all(arrayfun(@(h) h.Layout.Column==3,checks)));
+verifyEqual(t,anchor.Layout.Column,2); verifyEqual(t,shift.Layout.Column,3);
+verifyTrue(t,all(arrayfun(@(h) h.Layout.Column==4,checks)));
 plus = findobj(f,'Text','++'); plus = plus(arrayfun(@(h) isequal(h.Layout.Row,row),plus));
 plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,0.55,'AbsTol',1e-12);
 adopt = findobj(f,'Text','Текущие → исходные'); adopt.ButtonPushedFcn(adopt,[]);
+verifyEqual(t,str2double(anchor.Text),0.55,'AbsTol',1e-7);
 shift.Value = 0.1; shift.ValueChangedFcn(shift,[]);
 reset = findobj(f,'Text','Сбросить'); reset.ButtonPushedFcn(reset,[]);
 verifyEqual(t,shift.Value,0.55,'AbsTol',1e-12); verifyTrue(t,all([checks.Value]));
@@ -152,7 +158,10 @@ data = t.TestData.data; defs = t.TestData.defs; refs = t.TestData.refs;
 % A sample peak much taller than the gas line must not set the fit scale.
 data(:,2) = data(:,2) + 10*line(data(:,1),25,0.3);
 ex = ir.Experiment('strong_sample.dpt',data,defs,refs);
+% A positive offset in the ice reference distinguishes max(abs(model)) from its span.
+refs{3}{1}(:,2) = refs{3}{1}(:,2)+0.4;
 other = ir.Experiment('other.dpt',t.TestData.data,defs,refs);
+other.edit(3,1,0.6); other.edit(3,2,1.25);
 other.edit(1,1,0);
 f = ir_review({ex,other}); t.addTeardown(@() close(f));
 axesList = bandsInOrder(f); verifyBandDisplay(t,axesList,ex.view(1),1);
@@ -172,6 +181,10 @@ axesList = bandsInOrder(f); verifyEqual(t,[vertcat(axesList.XLim) vertcat(axesLi
 selector = findobj(f,'Tag','experiment'); selector.Value = 2; selector.ValueChangedFcn(selector,[]);
 axesList = bandsInOrder(f); verifyEqual(t,vertcat(axesList.XLim),defs(1).fit);
 verifyBandDisplay(t,axesList,other.view(1),0);
+m.Value = 3; m.ValueChangedFcn(m,[]); ice = other.view(3);
+verifyGreaterThan(t,min(ice.model),0.2);
+verifyBandDisplay(t,bandsInOrder(f),ice,1);
+m.Value = 1; m.ValueChangedFcn(m,[]);
 selector.Value = 1; selector.ValueChangedFcn(selector,[]);
 axesList = bandsInOrder(f); verifyEqual(t,[vertcat(axesList.XLim) vertcat(axesList.YLim)],zoom);
 fit = findobj(f,'Tag','refit'); fit.ButtonPushedFcn(fit,[]);
@@ -192,8 +205,14 @@ end
 
 function verifyBandDisplay(t,axesList,views,coefficientSign)
 for j=1:numel(views)
-    v = views(j); amplitude = max(abs(v.model)); scale = amplitude;
-    if amplitude==0, scale = max(abs(v.measured)); end
+    v = views(j); scale = max(v.model)-min(v.model);
+    if scale==0
+        scale = max(abs(v.measured));
+        if scale==0, scale = 1; end
+    end
+    measured = findobj(axesList(j),'Tag','measured'); impurity = findobj(axesList(j),'Tag','impurity');
+    verifyEqual(t,measured.YData(:),v.measured,'AbsTol',1e-12);
+    verifyEqual(t,impurity.YData(:),v.model,'AbsTol',1e-12);
     verifyEqual(t,axesList(j).YLim,[-1.5 1.5]*scale,'AbsTol',1e-12);
     expected = v.residual-coefficientSign*0.2*(max(v.model)-min(v.model));
     curve = findobj(axesList(j),'Tag','residual'); dots = findobj(axesList(j),'Tag','excluded');
@@ -209,7 +228,7 @@ gas = b.model(p,q); y = zeros(size(x)); y(b.indices) = truth+gas+8*line(q,25,0.5
 allPoints = true(size(q)); [~,~,r,preBase] = ir.fitView(y,b,p,d,allPoints);
 keep = ir.peakMask(q,r,d.peaks); verifyFalse(t,keep(q==25));
 [measured,model,res,base] = ir.fitView(y,b,p,d,keep);
-verifyEqual(t,measured,y(b.indices)); verifyEqual(t,model,gas+base);
+verifyEqual(t,measured,y(b.indices)-base); verifyEqual(t,model,gas);
 verifyEqual(t,res,measured-model);
 verifyLessThan(t,abs(base(q==25)-truth(q==25)),0.1*abs(preBase(q==25)-truth(q==25)));
 end
@@ -268,4 +287,33 @@ verifyEqual(t,get(groot,'CurrentFigure'),f);
 s.file = 0; s.folder = 0; setappdata(groot,'irSaveDialogTest',s);
 single.ButtonPushedFcn(single,[]); verifyEqual(t,get(groot,'CurrentFigure'),f);
 bulk.ButtonPushedFcn(bulk,[]); verifyEqual(t,get(groot,'CurrentFigure'),f);
+end
+
+function testIceCoefficientsOnRaisedBackground(t)
+cfg = ir_config(); cfg.iceFit = t.TestData.defs(3).fit;
+x = t.TestData.data(:,1); known = [0.6 1.25];
+u = (x-mean(cfg.iceFit))/25;
+background = 2+0.15*u-0.1*u.^2+0.08*u.^3;
+refs = t.TestData.refs{3}; d = ir.definitions(cfg); d = d(3);
+b = ir.prepare(x,d,refs); ice = b.model(known,x);
+y = ice+background; keep = true(size(b.x));
+% A large positive continuum drives the bounded raw-data fit to the corner.
+p = ir.optimize(y,b,d,d.start,[true true],{keep});
+verifyEqual(t,p,[2 2],'AbsTol',1e-4);
+cfg.iceCubicBaseline = true; defs = ir.definitions(cfg); d = defs(3);
+% A masked sample peak should change neither the recovered background nor the ice.
+peak = abs(b.x-170)<0.6; y(b.indices(peak)) = y(b.indices(peak))+6; keep(peak) = false;
+p = ir.optimize(y,b,d,p,[true true],{keep});
+verifyEqual(t,p,known,'AbsTol',1e-3);
+[a,m,r,base] = ir.fitView(y,b,known,d,keep);
+verifyEqual(t,base,background(b.indices),'AbsTol',1e-11);
+verifyEqual(t,a,y(b.indices)-base); verifyEqual(t,m,ice(b.indices));
+verifyEqual(t,r(keep),zeros(nnz(keep),1),'AbsTol',1e-11);
+% Full processing uses the optional baseline at both fit stages and exports only the ice removal.
+input = t.TestData.data;
+input(b.indices,2) = input(b.indices,2)+background(b.indices);
+allDefs = t.TestData.defs; allDefs(3) = d;
+e = ir.Experiment('ice_with_continuum.txt',input,allDefs,t.TestData.refs);
+verifyEqual(t,e.Stages(3).current,known,'AbsTol',0.003);
+corrected = e.corrected(); verifyEqual(t,corrected(b.indices),background(b.indices),'AbsTol',0.003);
 end

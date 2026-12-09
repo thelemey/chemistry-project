@@ -1,5 +1,5 @@
 function [measured, model, residual, baseline] = fitView(y,band,p,d,keep)
-% Use the same model for plotting and for the esfit objective.
+% Return display curves on a common baseline, and the fitted background.
 measured = y(band.indices);
 model = band.model(p,band.x);
 if d.gas
@@ -11,9 +11,14 @@ if d.gas
     pVals = repmat(0.5,size(starts)); pVals(peak) = d.peaks.localP;
     lambda = repmat(1e5,size(starts)); lambda(peak) = d.peaks.localLambda;
     baseline = LASLS_CL(measured-model,intervals,pVals,lambda,100,0,50,1e-6);
-    model = model+baseline;
+elseif d.iceCubicBaseline
+    u = 2*(band.x-band.x(1))/(band.x(end)-band.x(1))-1;
+    background = measured-model;
+    polynomial = polyfit(u(keep),background(keep),3);
+    baseline = polyval(polynomial,u);
 else
     baseline = zeros(size(measured));
 end
+measured = measured-baseline;
 residual = measured-model;
 end

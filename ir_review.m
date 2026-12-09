@@ -26,10 +26,11 @@ plotGrid.RowHeight = {22,'1x'};
 key = uigridlayout(outer,[1 4]); key.Padding = [8 0 0 0];
 key.ColumnWidth = {'fit','fit','fit','fit'}; key.ColumnSpacing = 20;
 colors = [0.09 0.30 0.53; 0.81 0.30 0.07; 0.05 0.43 0.31; 0.40 0.40 0.40];
-labels = {'━ Эксперимент','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
-for i=1:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
-params = uigridlayout(outer,[1 7]); params.Padding = [4 0 4 0];
-params.ColumnWidth = {165,110,96,72,72,72,72}; params.RowSpacing = 3;
+labels = {'━ Эксперимент − фон','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
+measuredKey = uilabel(key,'Text',labels{1},'FontColor',colors(1,:));
+for i=2:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
+params = uigridlayout(outer,[1 8]); params.Padding = [4 0 4 0];
+params.ColumnWidth = {165,96,110,96,72,72,72,72}; params.RowSpacing = 3;
 actions = uigridlayout(outer,[1 6]); actions.Padding = [0 2 0 2];
 actions.ColumnWidth = {'fit','fit','fit','fit','fit','fit'};
 fitButton = uibutton(actions,'Text','Запустить фиттинг','ButtonPushedFcn',@doFit,'Tag','refit');
@@ -42,13 +43,14 @@ status = uilabel(outer,'Text','','FontColor',[0.22 0.26 0.29]);
 expIndex = 1; ex = experiments{expIndex}; k = 1;
 axesList = gobjects(0); curves = gobjects(0);
 savedLimits = cell(numel(experiments),numel(ex.Defs));
-fields = gobjects(0); checks = gobjects(0); regionChecks = gobjects(0);
+fields = gobjects(0); anchors = gobjects(0); checks = gobjects(0); regionChecks = gobjects(0);
 fullFig = []; fullAxes = []; fullCurves = gobjects(0);
 switchView(); fig.Visible = 'on';
 
     function switchView(~,~)
         if ~isempty(axesList), savedLimits{expIndex,k} = bandLimits(); end
         expIndex = expMenu.Value; ex = experiments{expIndex}; k = methodMenu.Value; d = ex.Defs(k);
+        if d.gas || d.iceCubicBaseline, measuredKey.Text = labels{1}; else, measuredKey.Text = '━ Эксперимент'; end
         delete(plotGrid.Children); delete(params.Children);
         count = size(d.fit,1); plotGrid.ColumnWidth = repmat({'1x'},1,count);
         axesList = gobjects(1,count); curves = gobjects(count,4); regionChecks = gobjects(1,count);
@@ -64,28 +66,29 @@ switchView(); fig.Visible = 'on';
             if col==1, ylabel(ax,'Поглощение'); end
             title(ax,sprintf('%g–%g см⁻¹',d.fit(j,:)));
             hold(ax,'on'); xlim(ax,d.fit(j,:)); axesList(j) = ax;
-            curves(j,1) = plot(ax,NaN,NaN,'Color',colors(1,:),'LineWidth',1.2);
-            curves(j,2) = plot(ax,NaN,NaN,'--','Color',colors(2,:),'LineWidth',1.4);
+            curves(j,1) = plot(ax,NaN,NaN,'Color',colors(1,:),'LineWidth',1.2,'Tag','measured');
+            curves(j,2) = plot(ax,NaN,NaN,'--','Color',colors(2,:),'LineWidth',1.4,'Tag','impurity');
             curves(j,3) = plot(ax,NaN,NaN,'Color',colors(3,:),'Tag','residual');
             curves(j,4) = plot(ax,NaN,NaN,'.','Color',colors(4,:),'MarkerSize',5,'Tag','excluded');
         end
         n = numel(d.start); params.RowHeight = [{24},repmat({30},1,n)];
         outer.RowHeight{4} = 27+33*n;
-        heads = {'Параметр','Текущее','Варьировать','− круп.','− мал.','+ мал.','+ круп.'};
+        heads = {'Параметр','Исходное','Текущее','Варьировать','− круп.','− мал.','+ мал.','+ круп.'};
         for col=1:numel(heads)
             h = uilabel(params,'Text',heads{col},'FontWeight','bold'); place(h,1,col);
         end
-        fields = gobjects(1,n); checks = gobjects(1,n);
+        fields = gobjects(1,n); anchors = gobjects(1,n); checks = gobjects(1,n);
         for iParam=1:n
             row = iParam+1; limits = [d.lower(iParam) d.upper(iParam)];
             place(uilabel(params,'Text',d.labels{iParam}),row,1);
+            anchors(iParam) = uilabel(params,'Tag','anchorParam'); place(anchors(iParam),row,2);
             h = uieditfield(params,'numeric','Limits',limits,'Value',ex.Stages(k).current(iParam), ...
                 'ValueDisplayFormat','%.7g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
-            fields(iParam) = h; place(h,row,2);
+            fields(iParam) = h; place(h,row,3);
             h = uicheckbox(params,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
-            checks(iParam) = h; place(h,row,3);
+            checks(iParam) = h; place(h,row,4);
             steps = [-d.coarse(iParam) -d.fine(iParam) d.fine(iParam) d.coarse(iParam)];
-            cols = 4:7; captions = {'−−','−','+','++'};
+            cols = 5:8; captions = {'−−','−','+','++'};
             for b=1:4
                 h = uibutton(params,'Text',captions{b}, ...
                     'Tooltip',sprintf('%+g',steps(b)), ...
@@ -109,15 +112,15 @@ switchView(); fig.Visible = 'on';
             coefficientSign = sign(sum(s.current));
         end
         for j=1:numel(views)
-            v = views(j); amplitude = max(abs(v.model));
-            shownResidual = v.residual - coefficientSign*0.2*(max(v.model)-min(v.model));
+            v = views(j); modelSpan = max(v.model)-min(v.model);
+            shownResidual = v.residual - coefficientSign*0.2*modelSpan;
             values = {v.measured,v.model,shownResidual};
             for lineIdx=1:3
                 set(curves(j,lineIdx),'XData',v.x,'YData',values{lineIdx});
             end
             set(curves(j,4),'XData',v.x(~v.keep),'YData',shownResidual(~v.keep));
             if scaleAfterFit
-                scale = amplitude;
+                scale = modelSpan;
                 if scale==0
                     scale = max(abs(v.measured));
                     if scale==0, scale = 1; end
@@ -129,7 +132,8 @@ switchView(); fig.Visible = 'on';
             total = total+numel(v.keep);
         end
         for j=1:numel(s.current)
-            fields(j).Value = s.current(j); fields(j).Tooltip = sprintf('Исходное: %.7g',s.anchor(j));
+            anchors(j).Text = sprintf('%.7g',s.anchor(j));
+            fields(j).Value = s.current(j);
             checks(j).Value = s.free(j);
             checks(j).Enable = matlab.lang.OnOffSwitchState(~ex.Defs(k).gas || j<=2 || s.included(j-2));
         end

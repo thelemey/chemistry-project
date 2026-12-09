@@ -20,6 +20,9 @@ for k=1:numel(bands)
 end
 target = vertcat(raw{:});
 if numel(target)<=numel(active), error('ir:mask','Недостаточно точек для подбора.'); end
+if ~d.gas && d.iceCubicBaseline && numel(target)<4*numel(bands)+numel(active)
+    error('ir:mask','Недостаточно точек для одновременного подбора льда и кубического фона.');
+end
 scale = max([max(abs(vertcat(noiseScale{:}))),eps(max(1,max(abs(target))))]);
 opt = struct('AutoScale','none','BaseLine',[],'Verbosity',0, ...
     'CalculateUncertainties',0,'OutArg',[1 1],'Method','simplex fcn','TolFun',1e-7);
@@ -38,7 +41,8 @@ if any(~isfinite(p)), error('ir:fit','%s: esfit вернул неконечны�
         pars = unpack(q);
         values = cell(size(bands));
         for j=1:numel(bands)
-            [~,v] = ir.fitView(y,bands(j),pars,d,keep{j});
+            [~,component,~,baseline] = ir.fitView(y,bands(j),pars,d,keep{j});
+            v = component+baseline;  % esfit compares to the original stage input
             values{j} = v(keep{j});
         end
         predicted = vertcat(values{:})/scale;

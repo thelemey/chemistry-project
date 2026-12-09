@@ -29,6 +29,11 @@ end
 validateattributes(settings.localP,{'numeric'},{'scalar','real','>',0,'<',0.5});
 validateattributes(settings.localLambda,{'numeric'},{'scalar','real','finite','>=',100});
 [defs.peaks] = deal(settings);
+defs(3).iceCubicBaseline = false;
+if isfield(cfg,'iceCubicBaseline')
+    validateattributes(cfg.iceCubicBaseline,{'logical','numeric'},{'scalar','binary'});
+    defs(3).iceCubicBaseline = logical(cfg.iceCubicBaseline);
+end
 end
 
 function d = gas(name, fit, apply)
