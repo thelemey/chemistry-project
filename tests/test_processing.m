@@ -76,6 +76,10 @@ verifyEqual(t,e.Stages(1).current,t.TestData.water,'AbsTol',0.035);
 verifyEqual(t,e.Stages(2).current,[-2 1.32 -0.18 0.82],'AbsTol',0.035);
 verifyEqual(t,e.Stages(3).current,[0.6 1.25],'AbsTol',0.015);
 verifyEqual(t,e.corrected(),flipud(t.TestData.base),'AbsTol',0.008);
+for j=1:2
+    band = e.Stages(1).bands(j); [~,peak] = max(band.model(t.TestData.water,band.x));
+    verifyTrue(t,e.Stages(1).mask{j}(peak));
+end
 originalAnchor = e.Stages(1).anchor;
 e.edit(1,3,0.27); verifyFalse(t,e.Stages(1).free(3));
 verifyTrue(t,e.Stages(2).stale); verifyTrue(t,e.Stages(3).stale);

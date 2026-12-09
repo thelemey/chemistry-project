@@ -94,7 +94,17 @@ classdef Experiment < handle
             keep = cell(size(bands));
             for j=1:numel(bands)
                 [~,~,r] = ir.fitView(y,bands(j),p,d,allPoints{j});
-                keep{j} = ir.peakMask(bands(j).x,r,d.peaks);
+                % Width is fixed during the preliminary gas fit. Its mismatch
+                % can leave a narrow positive peak and two weaker shoulders.
+                widthEffect = zeros(size(r));
+                if d.gas
+                    for width = [d.lower(2),d.upper(2)]
+                        trial = p; trial(2) = width;
+                        [~,~,trialResidual] = ir.fitView(y,bands(j),trial,d,allPoints{j});
+                        widthEffect = max(widthEffect,abs(trialResidual-r));
+                    end
+                end
+                keep{j} = ir.peakMask(bands(j).x,r,d.peaks,widthEffect);
             end
         end
         function setCurrent(obj,k,p)
