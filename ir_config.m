@@ -14,7 +14,11 @@ cfg.waterApply = [1050 2250; 3000 4200];
 cfg.methaneFit = [1200 1450; 2800 3200];
 cfg.methaneApply = [1000 1800; 2200 3600];
 cfg.iceFit = [2500 4000];
-cfg.iceCubicBaseline = false;  % true to profile a smooth cubic background in the ice fit
+cfg.iceCubicBaseline = true;   % fit a smooth cubic background along with the two ice references
+% Display only. Enter percentages: 150 means limits of -150% and +150%.
+cfg.residualOffsetPercent = 20;     % fraction of each band's model span, in percent
+cfg.yLimitPercent = 150;            % distance from zero to each Y limit, in percent of model span
+cfg.fullSpectrumOffsetPercent = 5;  % downward offset, in percent of the original spectrum's span
 cfg.peaks.ratio = 5;           % normalized peak prominence / FWHM
 cfg.peaks.minSNR = 5;          % minimum prominence in units of measured noise
 cfg.peaks.heightUnit = [];     % [] = measured noise, or a fixed absorbance unit

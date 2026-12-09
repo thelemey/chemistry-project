@@ -40,7 +40,7 @@ if isempty(experiments)
     if ~isempty(failures), error('ir:batch','%s',strjoin(failures,newline)); end
     return
 end
-fig = ir_review(experiments);
+fig = ir_review(experiments,cfg);
 if ~isempty(failures)
     uialert(fig,strjoin(failures,newline),'Пропущенные файлы','Icon','warning','Interpreter','none');
 end

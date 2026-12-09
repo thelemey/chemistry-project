@@ -24,7 +24,7 @@ for i=1:2
     y = base+sample+water+methane+ice+0.0003*sin(x*3.1+i);
     ex{i} = ir.Experiment(sprintf('demo_%d.txt',i),[x y],defs,refs);
 end
-fig = ir_review(ex);
+fig = ir_review(ex,cfg);
 end
 
 function y = gasLines(x,centers,width,scale,shift)

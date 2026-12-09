@@ -43,6 +43,7 @@ end
 
 function testIceRetainsBackground(t)
 data = t.TestData.data; x = data(:,1); d = t.TestData.defs(3);
+d.iceCubicBaseline = false;
 b = ir.prepare(x,d,t.TestData.refs{3}); q = b.x; n = numel(q);
 f = 0.3 + ((q-170)/35).^3;
 y = zeros(size(x)); y(b.indices) = f+b.model([0.6 1.25],q);
@@ -99,6 +100,7 @@ cfg = ir_config(); defs = t.TestData.defs;
 cfg.waterFit = defs(1).fit; cfg.waterApply = defs(1).apply;
 cfg.methaneFit = defs(2).fit; cfg.methaneApply = defs(2).apply;
 cfg.iceFit = defs(3).fit;
+cfg.residualOffsetPercent = 12.5; cfg.yLimitPercent = 80; cfg.fullSpectrumOffsetPercent = 7.5;
 cfg.waterRef = fullfile(folder,'water.txt'); cfg.methaneRef = fullfile(folder,'methane.txt');
 cfg.iceRefs = {fullfile(folder,'ice1.txt'),fullfile(folder,'ice2.txt')};
 refs = t.TestData.refs;
@@ -108,6 +110,12 @@ paths = {fullfile(folder,'first.dpt'),fullfile(folder,'second.dat')};
 writematrix(t.TestData.data,paths{1},'FileType','text');
 writematrix(flipud(t.TestData.data),paths{2},'FileType','text');
 f = ir_correct(cfg,paths); t.addTeardown(@() close(f));
+for ax = reshape(bandsInOrder(f),1,[])
+    model = findobj(ax,'Tag','impurity'); measured = findobj(ax,'Tag','measured');
+    residual = findobj(ax,'Tag','residual'); span = max(model.YData)-min(model.YData);
+    verifyEqual(t,ax.YLim,[-0.8 0.8]*span,'AbsTol',1e-12);
+    verifyEqual(t,residual.YData,measured.YData-model.YData-0.125*span,'AbsTol',1e-12);
+end
 m = findobj(f,'Tag','method'); expMenu = findobj(f,'Tag','experiment');
 fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,4);
 shift = fields(arrayfun(@(h) abs(h.Value-0.17)<0.035,fields)); verifyNumElements(t,shift,1);
@@ -122,7 +130,12 @@ verifyEqual(t,shift.Value,0.3);
 row = shift.Layout.Row;
 verifyEmpty(t,findobj(f,'Type','uislider'));
 verifyEqual(t,anchor.Layout.Column,2); verifyEqual(t,shift.Layout.Column,3);
-verifyTrue(t,all(arrayfun(@(h) h.Layout.Column==4,checks)));
+drawnow;
+verifyEqual(t,checks(1).Parent.Layout.Column,4);
+for check = reshape(checks,1,[])
+    pos = check.Position;
+    verifyEqual(t,pos(1)+pos(3)/2,check.Parent.Position(3)/2,'AbsTol',2);
+end
 plus = findobj(f,'Text','++'); plus = plus(arrayfun(@(h) isequal(h.Layout.Row,row),plus));
 plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,0.55,'AbsTol',1e-12);
 adopt = findobj(f,'Text','Текущие → исходные'); adopt.ButtonPushedFcn(adopt,[]);
@@ -137,7 +150,10 @@ verifyNumElements(t,findobj(f,'Type','uinumericeditfield'),2);
 fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
 full = findall(groot,'Type','figure','Name','Полный спектр'); verifyNotEmpty(t,full);
 verifyEqual(t,numel(findobj(full(1),'Type','line')),2);
-ex = ir.Experiment(paths{2},flipud(t.TestData.data),defs,refs);
+ex = ir.Experiment(paths{2},ir.readSpectrum(paths{2},''),defs,ir.readRefs(cfg));
+curve = findobj(full(1),'Tag','corrected');
+verifyTrue(t,contains(curve.DisplayName,'7.5 %'));
+verifyEqual(t,curve.YData(:),ex.corrected()-0.075*(max(ex.Raw)-min(ex.Raw)),'AbsTol',1e-12);
 dest = fullfile(folder,'result.txt'); ir.saveSpectrum(ex,dest);
 readback = ir.readSpectrum(dest,''); verifyEqual(t,readback,[ex.X,ex.corrected()],'AbsTol',1e-14);
 verifyEqual(t,ir.outputName('run.1'),'run.1_AW_AM_I_corr.txt');
@@ -245,7 +261,7 @@ ax = bandsInOrder(f); residual = findobj(ax(1),'Tag','residual'); drawn = residu
 regions(1).Value = false; regions(1).ValueChangedFcn(regions(1),[]);
 verifyEqual(t,e.corrected(),before); verifyEqual(t,residual.YData,drawn);
 verifyEqual(t,e.Stages(2).included,[false true]); verifyFalse(t,e.Stages(2).free(3));
-params = findobj(f,'Tag','varyParam'); shift1 = params(arrayfun(@(h) h.Layout.Row==4,params));
+params = findobj(f,'Tag','varyParam'); shift1 = params(arrayfun(@(h) h.Layout.Row==3,params));
 verifyEqual(t,shift1.Enable,matlab.lang.OnOffSwitchState.off);
 e.reset(2); verifyFalse(t,e.Stages(2).free(3));
 e.vary(2,3,true); verifyFalse(t,e.Stages(2).free(3));
@@ -294,13 +310,16 @@ cfg = ir_config(); cfg.iceFit = t.TestData.defs(3).fit;
 x = t.TestData.data(:,1); known = [0.6 1.25];
 u = (x-mean(cfg.iceFit))/25;
 background = 2+0.15*u-0.1*u.^2+0.08*u.^3;
-refs = t.TestData.refs{3}; d = ir.definitions(cfg); d = d(3);
+refs = t.TestData.refs{3}; defaults = ir.definitions(cfg);
+verifyTrue(t,cfg.iceCubicBaseline); verifyTrue(t,defaults(3).iceCubicBaseline);
+legacy = ir.definitions(rmfield(cfg,'iceCubicBaseline')); verifyTrue(t,legacy(3).iceCubicBaseline);
+cfg.iceCubicBaseline = false; d = ir.definitions(cfg); d = d(3);
 b = ir.prepare(x,d,refs); ice = b.model(known,x);
 y = ice+background; keep = true(size(b.x));
 % A large positive continuum drives the bounded raw-data fit to the corner.
 p = ir.optimize(y,b,d,d.start,[true true],{keep});
 verifyEqual(t,p,[2 2],'AbsTol',1e-4);
-cfg.iceCubicBaseline = true; defs = ir.definitions(cfg); d = defs(3);
+d = defaults(3);
 % A masked sample peak should change neither the recovered background nor the ice.
 peak = abs(b.x-170)<0.6; y(b.indices(peak)) = y(b.indices(peak))+6; keep(peak) = false;
 p = ir.optimize(y,b,d,p,[true true],{keep});
@@ -309,11 +328,27 @@ verifyEqual(t,p,known,'AbsTol',1e-3);
 verifyEqual(t,base,background(b.indices),'AbsTol',1e-11);
 verifyEqual(t,a,y(b.indices)-base); verifyEqual(t,m,ice(b.indices));
 verifyEqual(t,r(keep),zeros(nnz(keep),1),'AbsTol',1e-11);
-% Full processing uses the optional baseline at both fit stages and exports only the ice removal.
+% Full processing uses the default cubic baseline at both fit stages and exports only the ice removal.
 input = t.TestData.data;
 input(b.indices,2) = input(b.indices,2)+background(b.indices);
 allDefs = t.TestData.defs; allDefs(3) = d;
 e = ir.Experiment('ice_with_continuum.txt',input,allDefs,t.TestData.refs);
 verifyEqual(t,e.Stages(3).current,known,'AbsTol',0.003);
 corrected = e.corrected(); verifyEqual(t,corrected(b.indices),background(b.indices),'AbsTol',0.003);
+end
+
+function testZeroDisplayOffsets(t)
+e = ir.Experiment('zero_offsets.txt',t.TestData.data,t.TestData.defs,t.TestData.refs);
+% A partial configuration inherits the default Y window; zero disables offsets.
+cfg = struct('residualOffsetPercent',0,'fullSpectrumOffsetPercent',0);
+f = ir_review({e},cfg); t.addTeardown(@() close(f));
+bands = bandsInOrder(f); views = e.view(1);
+for j=1:numel(bands)
+    residual = findobj(bands(j),'Tag','residual');
+    verifyEqual(t,residual.YData(:),views(j).residual,'AbsTol',1e-12);
+    verifyEqual(t,bands(j).YLim,[-1.5 1.5]*(max(views(j).model)-min(views(j).model)),'AbsTol',1e-12);
+end
+button = findobj(f,'Text','Полный спектр'); button.ButtonPushedFcn(button,[]);
+full = findall(groot,'Type','figure','Name','Полный спектр'); curve = findobj(full(1),'Tag','corrected');
+verifyEqual(t,curve.YData(:),e.corrected()); verifyFalse(t,contains(curve.DisplayName,'%'));
 end

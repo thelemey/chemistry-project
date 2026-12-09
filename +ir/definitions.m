@@ -16,9 +16,8 @@ for d = defs
         error('ir:ranges','%s: окна вычитания перекрываются.',d.name);
     end
 end
-if ~isfield(cfg,'peaks')  % configurations saved before v1.2
-    defaults = ir_config(); cfg.peaks = defaults.peaks;
-end
+defaults = ir_config();
+if ~isfield(cfg,'peaks'), cfg.peaks = defaults.peaks; end
 settings = cfg.peaks;
 for name = {'ratio','minSNR','widthUnit'}
     validateattributes(settings.(name{1}),{'numeric'},{'scalar','real','finite','positive'});
@@ -29,11 +28,9 @@ end
 validateattributes(settings.localP,{'numeric'},{'scalar','real','>',0,'<',0.5});
 validateattributes(settings.localLambda,{'numeric'},{'scalar','real','finite','>=',100});
 [defs.peaks] = deal(settings);
-defs(3).iceCubicBaseline = false;
-if isfield(cfg,'iceCubicBaseline')
-    validateattributes(cfg.iceCubicBaseline,{'logical','numeric'},{'scalar','binary'});
-    defs(3).iceCubicBaseline = logical(cfg.iceCubicBaseline);
-end
+if ~isfield(cfg,'iceCubicBaseline'), cfg.iceCubicBaseline = defaults.iceCubicBaseline; end
+validateattributes(cfg.iceCubicBaseline,{'logical','numeric'},{'scalar','binary'});
+defs(3).iceCubicBaseline = logical(cfg.iceCubicBaseline);
 end
 
 function d = gas(name, fit, apply)

@@ -1,5 +1,16 @@
-function fig = ir_review(experiments)
+function fig = ir_review(experiments,cfg)
 % Interactive review of the fitted ir.Experiment objects.
+if nargin<2, cfg = struct(); end
+defaults = ir_config();
+for name = {'residualOffsetPercent','yLimitPercent','fullSpectrumOffsetPercent'}
+    field = name{1};
+    if ~isfield(cfg,field), cfg.(field) = defaults.(field); end
+    validateattributes(cfg.(field),{'numeric'},{'scalar','real','finite','nonnegative'},mfilename,field);
+end
+validateattributes(cfg.yLimitPercent,{'numeric'},{'positive'},mfilename,'yLimitPercent');
+residualFraction = double(cfg.residualOffsetPercent)/100;
+yLimitFraction = double(cfg.yLimitPercent)/100;
+fullOffsetFraction = double(cfg.fullSpectrumOffsetPercent)/100;
 version = strtrim(fileread(fullfile(fileparts(mfilename('fullpath')),'VERSION')));
 fig = uifigure('Name',['Коррекция ИК-спектров · v' version], ...
     'Position',[60 60 1180 760],'Visible','off','CloseRequestFcn',@closeMain);
@@ -76,7 +87,12 @@ switchView(); fig.Visible = 'on';
         heads = {'Параметр','Исходное','Текущее','Варьировать','− круп.','− мал.','+ мал.','+ круп.'};
         for col=1:numel(heads)
             h = uilabel(params,'Text',heads{col},'FontWeight','bold'); place(h,1,col);
+            if col==4, h.HorizontalAlignment = 'center'; end
         end
+        varyGrid = uigridlayout(params,[n 3]); place(varyGrid,[2 n+1],4);
+        varyGrid.Padding = [0 0 0 0]; varyGrid.ColumnSpacing = 0;
+        varyGrid.RowHeight = params.RowHeight(2:end); varyGrid.RowSpacing = params.RowSpacing;
+        varyGrid.ColumnWidth = {'1x',18,'1x'};
         fields = gobjects(1,n); anchors = gobjects(1,n); checks = gobjects(1,n);
         for iParam=1:n
             row = iParam+1; limits = [d.lower(iParam) d.upper(iParam)];
@@ -85,8 +101,8 @@ switchView(); fig.Visible = 'on';
             h = uieditfield(params,'numeric','Limits',limits,'Value',ex.Stages(k).current(iParam), ...
                 'ValueDisplayFormat','%.7g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
             fields(iParam) = h; place(h,row,3);
-            h = uicheckbox(params,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
-            checks(iParam) = h; place(h,row,4);
+            h = uicheckbox(varyGrid,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
+            checks(iParam) = h; place(h,iParam,2);
             steps = [-d.coarse(iParam) -d.fine(iParam) d.fine(iParam) d.coarse(iParam)];
             cols = 5:8; captions = {'−−','−','+','++'};
             for b=1:4
@@ -113,7 +129,7 @@ switchView(); fig.Visible = 'on';
         end
         for j=1:numel(views)
             v = views(j); modelSpan = max(v.model)-min(v.model);
-            shownResidual = v.residual - coefficientSign*0.2*modelSpan;
+            shownResidual = v.residual - coefficientSign*residualFraction*modelSpan;
             values = {v.measured,v.model,shownResidual};
             for lineIdx=1:3
                 set(curves(j,lineIdx),'XData',v.x,'YData',values{lineIdx});
@@ -125,7 +141,7 @@ switchView(); fig.Visible = 'on';
                     scale = max(abs(v.measured));
                     if scale==0, scale = 1; end
                 end
-                limits(j,3:4) = [-1.5 1.5]*scale;
+                limits(j,3:4) = [-1 1]*(yLimitFraction*scale);
             end
             set(axesList(j),'XLim',limits(j,1:2),'YLim',limits(j,3:4));
             if s.included(j), used = used+nnz(v.keep); end
@@ -180,8 +196,11 @@ switchView(); fig.Visible = 'on';
             fullAxes.XDir = 'reverse'; fullAxes.Box = 'on'; grid(fullAxes,'on');
             xlabel(fullAxes,'Волновое число, см⁻¹'); ylabel(fullAxes,'Поглощение');
             fullCurves(1) = plot(fullAxes,NaN,NaN,'Color',colors(1,:),'DisplayName','Исходный');
-            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:), ...
-                'DisplayName','После трёх коррекций (вниз на 5 % размаха)','Tag','corrected');
+            caption = 'После трёх коррекций';
+            if fullOffsetFraction>0
+                caption = sprintf('%s (вниз на %g %% размаха)',caption,cfg.fullSpectrumOffsetPercent);
+            end
+            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:),'DisplayName',caption,'Tag','corrected');
             legend(fullAxes,'show');
         else
             figure(fullFig);
@@ -192,7 +211,7 @@ switchView(); fig.Visible = 'on';
         if isempty(fullFig) || ~isvalid(fullFig), return; end
         title(fullAxes,names{expMenu.Value},'Interpreter','none');
         set(fullCurves(1),'XData',ex.X,'YData',ex.Raw);
-        offset = 0.05*(max(ex.Raw)-min(ex.Raw));
+        offset = fullOffsetFraction*(max(ex.Raw)-min(ex.Raw));
         set(fullCurves(2),'XData',ex.X,'YData',ex.corrected()-offset);
     end
     function saveOne(button,~)
