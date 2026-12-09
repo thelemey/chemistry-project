@@ -191,10 +191,10 @@ switchView(); fig.Visible = 'on';
         offset = 0.05*(max(ex.Raw)-min(ex.Raw));
         set(fullCurves(2),'XData',ex.X,'YData',ex.corrected()-offset);
     end
-    function saveOne(~,~)
+    function saveOne(button,~)
         start = fullfile(fileparts(ex.Path),ir.outputName(ex.Path));
         [file,folder] = uiputfile('*.txt','Сохранить скорректированный спектр',start);
-        figure(fig);  % restore the editor after the native save dialog
+        restoreEditor(button);
         if isequal(file,0), return; end
         path = fullfile(folder,file);
         % A manually selected destination must not replace any loaded input.
@@ -210,9 +210,9 @@ switchView(); fig.Visible = 'on';
             uialert(fig,err.message,'Ошибка записи','Interpreter','none');
         end
     end
-    function saveAll(~,~)
+    function saveAll(button,~)
         folder = uigetdir(fileparts(ex.Path),'Куда сохранить скорректированные спектры?');
-        figure(fig);
+        restoreEditor(button);
         if isequal(folder,0), return; end
         paths = ir.batchNames(experiments,folder);
         for j=1:numel(paths)
@@ -224,6 +224,12 @@ switchView(); fig.Visible = 'on';
             end
         end
         status.Text = sprintf('Сохранено спектров: %d.  %s',numel(paths),folder);
+    end
+    function restoreEditor(button)
+        % A native desktop dialog can return keyboard focus to the MATLAB IDE.
+        drawnow nocallbacks;
+        figure(fig);
+        focus(button);
     end
     function closeMain(~,~)
         if ~isempty(fullFig) && isvalid(fullFig), delete(fullFig); end

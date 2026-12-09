@@ -240,3 +240,28 @@ verifyEqual(t,fit.Enable,matlab.lang.OnOffSwitchState.off);
 m.Value = 2; m.ValueChangedFcn(m,[]);
 verifyEqual(t,e.Stages(2).included,[true false]); verifyNumElements(t,bandsInOrder(f),2);
 end
+
+function testSaveDialogsReturnToReview(t)
+% Substitute only the OS pickers; exercise the real callbacks and TXT writers.
+folder = tempname; mkdir(folder); t.addTeardown(@() rmdir(folder,'s'));
+writelines(["function [file,folder] = uiputfile(varargin)", ...
+    "s = getappdata(groot,'irSaveDialogTest'); figure(s.other);", ...
+    "file = s.file; folder = s.folder;", "end"],fullfile(folder,'uiputfile.m'));
+writelines(["function folder = uigetdir(varargin)", ...
+    "s = getappdata(groot,'irSaveDialogTest'); figure(s.other); folder = s.folder;", ...
+    "end"],fullfile(folder,'uigetdir.m'));
+t.applyFixture(matlab.unittest.fixtures.PathFixture(folder));
+e = ir.Experiment('example.txt',t.TestData.data,t.TestData.defs,t.TestData.refs);
+f = ir_review({e}); f.HandleVisibility = 'on'; t.addTeardown(@() close(f));
+other = figure('Name','Test dialog owner'); t.addTeardown(@() close(other));
+s = struct('other',other,'folder',folder,'file','one.txt');
+setappdata(groot,'irSaveDialogTest',s); t.addTeardown(@() rmappdata(groot,'irSaveDialogTest'));
+single = findobj(f,'Text','Сохранить текущий'); bulk = findobj(f,'Text','Сохранить все');
+single.ButtonPushedFcn(single,[]); verifyTrue(t,isfile(fullfile(folder,s.file)));
+verifyEqual(t,get(groot,'CurrentFigure'),f);
+bulk.ButtonPushedFcn(bulk,[]); verifyTrue(t,isfile(fullfile(folder,ir.outputName(e.Path))));
+verifyEqual(t,get(groot,'CurrentFigure'),f);
+s.file = 0; s.folder = 0; setappdata(groot,'irSaveDialogTest',s);
+single.ButtonPushedFcn(single,[]); verifyEqual(t,get(groot,'CurrentFigure'),f);
+bulk.ButtonPushedFcn(bulk,[]); verifyEqual(t,get(groot,'CurrentFigure'),f);
+end
