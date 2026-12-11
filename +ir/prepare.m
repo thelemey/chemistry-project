@@ -5,14 +5,14 @@ bands = struct('indices',{},'x',{},'apply',{},'model',{});
 for k = 1:size(d.fit,1)
     idx = find(x>=d.fit(k,1) & x<=d.fit(k,2));
     if numel(idx)<6
-        error('ir:coverage','%s: нужно минимум 6 точек в окне %g–%g см⁻¹.',d.name,d.fit(k,:));
+        error('ir:coverage','%s: нужно минимум 6 точек в окне %g–%g см⁻¹.',d.name,d.fit(k,1),d.fit(k,2));
     end
     [q,order] = sort(x(idx));
     a = find(x>=d.apply(k,1) & x<=d.apply(k,2));
     if d.gas
         ref = refs{1};
         if ref(1,1)>q(1) || ref(end,1)<q(end) || nnz(ref(:,1)>=q(1) & ref(:,1)<=q(end))<2
-            error('ir:refCoverage','%s: референс не покрывает окно %g–%g см⁻¹.',d.name,d.fit(k,:));
+            error('ir:refCoverage','%s: референс не покрывает окно %g–%g см⁻¹.',d.name,d.fit(k,1),d.fit(k,2));
         end
         model = ir.gasBand(ref,d.apply(k,:),d.upper(2),[d.lower(3) d.upper(3)]);
     else
@@ -35,7 +35,7 @@ for k=size(d.fit,1)+1:size(d.apply,1)
     if isempty(idx), continue; end
     ref = refs{1};
     if min(x(idx))<ref(1,1) || max(x(idx))>ref(end,1)
-        error('ir:refCoverage','%s: референс не покрывает точки окна вычитания %g–%g см⁻¹.',d.name,limits);
+        error('ir:refCoverage','%s: референс не покрывает точки окна вычитания %g–%g см⁻¹.',d.name,limits(1),limits(2));
     end
     model = ir.gasBand(ref,limits,d.upper(2),[d.lower(3) d.upper(3)]);
     extra(end+1) = struct('apply',idx,'model',model); %#ok<AGROW>

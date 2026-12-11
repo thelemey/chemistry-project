@@ -125,7 +125,7 @@ classdef Experiment < handle
                         widthEffect = max(widthEffect,abs(trialResidual-r));
                     end
                 end
-                keep{j} = ir.peakMask(bands(j).x,r,d.peaks,widthEffect);
+                keep{j} = ir.peakMask(bands(j).x,r,d.peaks,widthEffect,max(abs(y(bands(j).indices))));
             end
         end
         function setCurrent(obj,k,p)

@@ -12,7 +12,7 @@ if isempty(left), left = 1; end
 if isempty(right), right = numel(x); end
 x = x(left:right); y = y(left:right);
 if numel(x)<2 || x(end)<lo || x(1)>hi
-    error('ir:refCoverage','Референс не покрывает окно %g–%g см⁻¹.',limits);
+    error('ir:refCoverage','Референс не покрывает окно %g–%g см⁻¹.',limits(1),limits(2));
 end
 % A reference file may contain isolated recorded bands with a gap. Never
 % interpolate a spectrum across a missing band of the reference.

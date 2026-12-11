@@ -12,7 +12,11 @@ raw = cell(size(bands));
 noiseScale = cell(size(bands));
 for k=1:numel(bands)
     if nnz(keep{k}) < 5
-        error('ir:mask','%s: после маскирования в окне %g–%g см⁻¹ осталось меньше 5 точек.',d.name,bands(k).x([1 end]));
+        band = bands(k);
+        [~,~,res] = ir.fitView(y,band,start,d,true(size(band.x)));
+        error('ir:mask',['%s: в окне %g–%g см⁻¹ осталось %d из %d точек. ' ...
+            'Размах остатка до маскирования %g. Проверьте пороги и полуширину маски (%g σ).'], ...
+            d.name,band.x(1),band.x(end),nnz(keep{k}),numel(band.x),max(res)-min(res),d.peaks.sigmaWindow);
     end
     v = y(bands(k).indices);
     raw{k} = v(keep{k});
