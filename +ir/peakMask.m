@@ -13,7 +13,7 @@ selected = widths>0 & heights/heightUnit >= settings.ratio*widths/settings.width
 keep = true(size(x));
 for j=find(selected(:))'
     sigma = widths(j)/sqrt(8*log(2));
-    region = abs(x-centers(j))<=3*sigma;
+    region = abs(x-centers(j))<=settings.sigmaWindow*sigma;
     % Prominence is a difference of two levels: each can move within the
     % FWHM sensitivity envelope. Keep identifiable gas lines in the fit.
     if heights(j)>2*max(widthEffect(region)), keep(region) = false; end

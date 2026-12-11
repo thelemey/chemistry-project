@@ -4,10 +4,13 @@ function fig = ir_correct(cfg,paths)
 if nargin<1 || isempty(cfg), cfg = ir_config(); end
 fig = [];
 if nargin<2
+    folder = char(cfg.initialDir);
+    if ~isfolder(folder), error('ir:initialDir','Начальная папка не найдена: %s',folder); end
+    if ~endsWith(folder,filesep), folder = [folder filesep]; end
     [names,folder] = uigetfile({ ...
         '*.txt;*.dpt;*.dat;*.0;*.1;*.2;*.3;*.4;*.5;*.6;*.7;*.8;*.9','ИК-спектры'; ...
         '*.*','Все файлы (включая OPUS с любым числовым расширением)'}, ...
-        'Выберите экспериментальные спектры',cfg.initialDir,'MultiSelect','on');
+        'Выберите экспериментальные спектры',folder,'MultiSelect','on');
     if isequal(names,0), return; end
     paths = fullfile(folder,cellstr(string(names)));
 end

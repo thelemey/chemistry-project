@@ -1,15 +1,17 @@
-function signal = gasBand(reference, limits, maxWidth, maxShift, shiftIndex)
-% Work on the actual reference grid, including a convolution/shift margin.
+function signal = gasBand(reference, limits, maxWidth, scaleLimits)
+% Work on the actual reference grid, including a convolution and scale margin.
 % Each disjoint band has its own interpolation domain and one-width cache.
 x = reference(:,1); y = reference(:,2);
 sigmaFactor = sqrt(8*log(2));
-pad = maxShift + 4*maxWidth/sigmaFactor;
-left = find(x <= limits(1)-pad,1,'last');
-right = find(x >= limits(2)+pad,1,'first');
+domain = limits(:)./scaleLimits(:)';
+pad = 4*maxWidth/sigmaFactor;
+lo = min(domain(:))-pad; hi = max(domain(:))+pad;
+left = find(x <= lo,1,'last');
+right = find(x >= hi,1,'first');
 if isempty(left), left = 1; end
 if isempty(right), right = numel(x); end
 x = x(left:right); y = y(left:right);
-if numel(x)<2 || x(end)<limits(1) || x(1)>limits(2)
+if numel(x)<2 || x(end)<lo || x(1)>hi
     error('ir:refCoverage','Референс не покрывает окно %g–%g см⁻¹.',limits);
 end
 % A reference file may contain isolated recorded bands with a gap. Never
@@ -21,17 +23,17 @@ if ~isempty(breaks)
     pieces = cell(0,1);
     for k=1:numel(starts)
         idx = starts(k):stops(k);
-        if numel(idx)>=2 && x(idx(end))>=limits(1)-pad && x(idx(1))<=limits(2)+pad
-            pieces{end+1} = uniformBand(x(idx),y(idx),maxWidth,shiftIndex); %#ok<AGROW>
+        if numel(idx)>=2 && x(idx(end))>=lo && x(idx(1))<=hi
+            pieces{end+1} = uniformBand(x(idx),y(idx),maxWidth); %#ok<AGROW>
         end
     end
     signal = @(p,q) sumPieces(p,q,pieces);
 else
-    signal = uniformBand(x,y,maxWidth,shiftIndex);
+    signal = uniformBand(x,y,maxWidth);
 end
 end
 
-function signal = uniformBand(x,y,maxWidth,shiftIndex)
+function signal = uniformBand(x,y,maxWidth)
 % Resample irregular spacing once. Evaluate the normalized discrete Gaussian
 % by linear convolution (zero padding prevents circular wrap-around).
 count = max(2,round((x(end)-x(1))/median(diff(x)))+1);
@@ -52,7 +54,7 @@ signal = @evaluate;
             interpolant = griddedInterpolant(grid,filtered(h+(1:count)),'linear','none');
             lastWidth = p(2);
         end
-        out = interpolant(q-p(shiftIndex));
+        out = interpolant(q./p(3));
         out(isnan(out)) = 0;
         out = p(1)*out;
     end

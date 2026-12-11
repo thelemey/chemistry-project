@@ -8,9 +8,9 @@ if d.gas
     starts = [1; find(diff(keep)~=0)+1];
     intervals = [starts,[starts(2:end)-1;numel(keep)]];
     peak = ~keep(starts);
-    pVals = repmat(0.5,size(starts)); pVals(peak) = d.peaks.localP;
-    lambda = repmat(1e5,size(starts)); lambda(peak) = d.peaks.localLambda;
-    baseline = LASLS_CL(measured-model,intervals,pVals,lambda,100,0,50,1e-6);
+    pVals = repmat(d.baseline.p,size(starts)); pVals(peak) = d.baseline.peakP;
+    lambda = repmat(d.baseline.lambda,size(starts)); lambda(peak) = d.baseline.peakLambda;
+    baseline = LASLS_CL(measured-model,intervals,pVals,lambda,0,0,50,1e-6);
 elseif d.iceCubicBaseline
     u = 2*(band.x-band.x(1))/(band.x(end)-band.x(1))-1;
     background = measured-model;

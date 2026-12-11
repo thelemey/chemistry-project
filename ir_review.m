@@ -11,6 +11,12 @@ validateattributes(cfg.yLimitPercent,{'numeric'},{'positive'},mfilename,'yLimitP
 residualFraction = double(cfg.residualOffsetPercent)/100;
 yLimitFraction = double(cfg.yLimitPercent)/100;
 fullOffsetFraction = double(cfg.fullSpectrumOffsetPercent)/100;
+if ~isfield(cfg,'colors'), cfg.colors = defaults.colors; end
+for name = fieldnames(defaults.colors)'
+    field = name{1};
+    if ~isfield(cfg.colors,field), cfg.colors.(field) = defaults.colors.(field); end
+    validateattributes(cfg.colors.(field),{'numeric'},{'size',[1 3],'real','>=',0,'<=',1},mfilename,field);
+end
 version = strtrim(fileread(fullfile(fileparts(mfilename('fullpath')),'VERSION')));
 fig = uifigure('Name',['Коррекция ИК-спектров · v' version], ...
     'Position',[60 60 1180 760],'Visible','off','CloseRequestFcn',@closeMain);
@@ -36,7 +42,7 @@ plotGrid = uigridlayout(outer,[2 1]); plotGrid.Padding = [0 0 0 0];
 plotGrid.RowHeight = {22,'1x'};
 key = uigridlayout(outer,[1 4]); key.Padding = [8 0 0 0];
 key.ColumnWidth = {'fit','fit','fit','fit'}; key.ColumnSpacing = 20;
-colors = [0.09 0.30 0.53; 0.81 0.30 0.07; 0.05 0.43 0.31; 0.40 0.40 0.40];
+colors = [cfg.colors.measured;cfg.colors.model;cfg.colors.residual;cfg.colors.masked];
 labels = {'━ Эксперимент − фон','┄ Модель примеси','━ Разность со сдвигом','· Исключено из подгонки'};
 measuredKey = uilabel(key,'Text',labels{1},'FontColor',colors(1,:));
 for i=2:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
@@ -59,6 +65,13 @@ fullFig = []; fullAxes = []; fullCurves = gobjects(0);
 switchView(); fig.Visible = 'on';
 
     function switchView(~,~)
+        next = experiments{expMenu.Value};
+        try
+            next.prepareStage(methodMenu.Value);
+        catch err
+            expMenu.Value = expIndex; methodMenu.Value = k;
+            uialert(fig,err.message,'Не удалось открыть метод','Interpreter','none'); return
+        end
         if ~isempty(axesList), savedLimits{expIndex,k} = bandLimits(); end
         expIndex = expMenu.Value; ex = experiments{expIndex}; k = methodMenu.Value; d = ex.Defs(k);
         if d.gas || d.iceCubicBaseline, measuredKey.Text = labels{1}; else, measuredKey.Text = '━ Эксперимент'; end
@@ -99,7 +112,7 @@ switchView(); fig.Visible = 'on';
             place(uilabel(params,'Text',d.labels{iParam}),row,1);
             anchors(iParam) = uilabel(params,'Tag','anchorParam'); place(anchors(iParam),row,2);
             h = uieditfield(params,'numeric','Limits',limits,'Value',ex.Stages(k).current(iParam), ...
-                'ValueDisplayFormat','%.7g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
+                'ValueDisplayFormat','%.9g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
             fields(iParam) = h; place(h,row,3);
             h = uicheckbox(varyGrid,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
             checks(iParam) = h; place(h,iParam,2);
@@ -148,10 +161,9 @@ switchView(); fig.Visible = 'on';
             total = total+numel(v.keep);
         end
         for j=1:numel(s.current)
-            anchors(j).Text = sprintf('%.7g',s.anchor(j));
+            anchors(j).Text = sprintf('%.9g',s.anchor(j));
             fields(j).Value = s.current(j);
             checks(j).Value = s.free(j);
-            checks(j).Enable = matlab.lang.OnOffSwitchState(~ex.Defs(k).gas || j<=2 || s.included(j-2));
         end
         fitButton.Enable = matlab.lang.OnOffSwitchState(any(s.free) && any(s.included));
         status.Text = sprintf('В подгонке %d из %d точек.',used,total);
@@ -195,12 +207,12 @@ switchView(); fig.Visible = 'on';
             panel = uigridlayout(fullFig,[1 1]); fullAxes = uiaxes(panel); hold(fullAxes,'on');
             fullAxes.XDir = 'reverse'; fullAxes.Box = 'on'; grid(fullAxes,'on');
             xlabel(fullAxes,'Волновое число, см⁻¹'); ylabel(fullAxes,'Поглощение');
-            fullCurves(1) = plot(fullAxes,NaN,NaN,'Color',colors(1,:),'DisplayName','Исходный');
-            caption = 'После трёх коррекций';
+            fullCurves(1) = plot(fullAxes,NaN,NaN,'Color',cfg.colors.fullOriginal,'DisplayName','Исходный');
+            caption = 'После коррекции';
             if fullOffsetFraction>0
                 caption = sprintf('%s (вниз на %g %% размаха)',caption,cfg.fullSpectrumOffsetPercent);
             end
-            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',colors(3,:),'DisplayName',caption,'Tag','corrected');
+            fullCurves(2) = plot(fullAxes,NaN,NaN,'Color',cfg.colors.fullResult,'DisplayName',caption,'Tag','corrected');
             legend(fullAxes,'show');
         else
             figure(fullFig);
