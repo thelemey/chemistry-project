@@ -375,8 +375,15 @@ for center = centers
     y = y-2*width/hypot(width,trueWidth)*line(x/scale,center,hypot(width,trueWidth));
 end
 data = [x y + 3*line(x,3650,2)];
-ex = ir.Experiment('co2.txt',data,d,{{[xr ref]}});
+folder = tempname; mkdir(folder); t.addTeardown(@() rmdir(folder,'s'));
+cfg.waterRef = fullfile(folder,'blank.txt'); cfg.methaneRef = cfg.waterRef;
+cfg.iceRefs = {cfg.waterRef,cfg.waterRef}; cfg.co2Ref = fullfile(folder,'CO2_25T.txt');
+writematrix([x([1 end]),[0;0]],cfg.waterRef);
+refs = ir.readRefs(cfg);
+ex = ir.Experiment('co2.txt',data,d,refs(4));
 verifyEqual(t,ex.corrected(),data(:,2)); verifyEmpty(t,ex.Stages(1).bands);
+verifyError(t,@() ex.prepareStage(1),'ir:file');
+writematrix(flipud([xr ref]),cfg.co2Ref);
 fig = ir_review({ex},cfg); t.addTeardown(@() close(fig));
 verifyNumElements(t,bandsInOrder(fig),2); verifyEqual(t,ex.corrected(),data(:,2));
 checks = findobj(fig,'Tag','varyParam'); widthCheck = checks(arrayfun(@(c) c.Layout.Row==2,checks));
@@ -393,6 +400,8 @@ for j=1:size(d.apply,1)
 end
 verifyEqual(t,final(~inside),data(~inside,2));
 verifyEqual(t,ex.Stages(1).anchor,d.start);
+saved = fullfile(folder,'corrected.txt'); ir.saveSpectrum(ex,saved);
+readback = ir.readSpectrum(saved,''); verifyEqual(t,readback,[x final],'AbsTol',1e-12);
 ex.edit(1,1,0); verifyEqual(t,ex.corrected(),data(:,2));
 end
 

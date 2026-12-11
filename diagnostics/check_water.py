@@ -65,13 +65,17 @@ def main():
     parser.add_argument("reference")
     args = parser.parse_args()
     x, y = spectrum(args.experiment)
-    xr, ref = spectrum(args.reference)
+    xr, raw_reference = spectrum(args.reference)
     print(f"Experiment: {x[0]:.5f} .. {x[-1]:.5f}; reference: {xr[0]:.6f} .. {xr[-1]:.6f} cm^-1")
     step = np.median(np.diff(xr))
     if not np.allclose(np.diff(xr), step, rtol=0.001):
         raise ValueError("This diagnostic requires a uniformly sampled reference.")
-    ref = gaussian_filter1d(ref, 1.25 / (np.sqrt(8 * np.log(2)) * step),
-                            mode="constant", truncate=4)
+
+    def broaden(width):
+        sigma = width / (np.sqrt(8 * np.log(2)) * step)
+        return gaussian_filter1d(raw_reference, sigma, mode="constant", truncate=4)
+
+    ref = broaden(1.25)
     intervals = [(1400, 2000), (3500, 4000), (555, 640), (640, 700)]
     bands = []
     print("Band (cm^-1)            amplitude    axis factor     RMS(before)   RMS(after)")
@@ -84,6 +88,13 @@ def main():
         print(f"{lo:6d}..{hi:<6d} {result[0]:14.4f} {result[1]:14.8f} {result[2]:14.7f} {result[3]:12.7f}")
     amplitude, scale, before, after = fit(bands[:2], xr, ref)
     print(f"Both fit bands {amplitude:14.4f} {scale:14.8f} {before:14.7f} {after:12.7f}")
+
+    def width_error(width):
+        return fit(bands[:2], xr, broaden(width))[3]
+
+    trial = minimize_scalar(width_error, bounds=(1.1, 1.4), method="bounded")
+    best_width = min((1.1, 1.4, trial.x), key=width_error)
+    print(f"Free width in both main bands: {best_width:.4f} cm^-1, RMS {width_error(best_width):.7f}")
     print("Applying the joint estimate to each band:")
     for (lo, hi), band in zip(intervals, bands):
         model = band.remove_baseline(np.interp(band.x / scale, xr, ref))
