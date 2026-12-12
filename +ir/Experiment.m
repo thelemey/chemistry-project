@@ -36,7 +36,7 @@ classdef Experiment < handle
             [bands,extra] = ir.prepare(obj.X,obj.Defs(k),obj.references(k));
             obj.Stages(k).bands = bands;
             obj.Stages(k).extra = extra;
-            obj.Stages(k).mask = arrayfun(@(b) true(size(b.x)),bands,'UniformOutput',false);
+            obj.Stages(k).mask = obj.allPoints(bands);
         end
         function y = inputFor(obj,k)
             y = obj.Raw;
@@ -108,6 +108,9 @@ classdef Experiment < handle
                 [next.current,maxError] = ir.convertAxis(s.current,target);
             end
             [s.bands,s.extra] = ir.prepare(obj.X,target,obj.references(k));
+            if isempty(s.mask)
+                s.mask = obj.allPoints(s.bands);
+            end
             s.alternate = struct('current',s.current(3:end),'anchor',s.anchor(3:end), ...
                 'free',s.free(3:end));
             s.current = [s.current(1:2) next.current];
@@ -134,7 +137,7 @@ classdef Experiment < handle
             if ~any(s.free) || ~any(s.included), return; end
             start = s.current;
             if s.needsPrefit || s.stale
-                allPoints = arrayfun(@(b) true(size(b.x)),s.bands,'UniformOutput',false);
+                allPoints = obj.allPoints(s.bands);
                 if s.needsPrefit
                     start = ir.optimize(y,s.bands(s.included),d,start,s.free,allPoints(s.included));
                 end
@@ -155,6 +158,9 @@ classdef Experiment < handle
             end
             refs = obj.Refs{k};
             if isa(refs,'function_handle'), refs = refs(); end
+        end
+        function keep = allPoints(~,bands)
+            keep = arrayfun(@(b) true(size(b.x)),bands,'UniformOutput',false);
         end
         function keep = effectiveMask(~,s)
             keep = s.mask;

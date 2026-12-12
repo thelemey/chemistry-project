@@ -405,6 +405,9 @@ verifyEqual(t,final(~inside),data(~inside,2));
 verifyEqual(t,ex.Stages(1).anchor,d.start);
 saved = fullfile(folder,'corrected.txt'); ir.saveSpectrum(ex,saved);
 readback = ir.readSpectrum(saved,''); verifyEqual(t,readback,[x final],'AbsTol',1e-12);
+fresh = ir.Experiment('fresh_co2.txt',data,d,refs(4));
+fresh.setAxisMode(1,'shifts');
+verifyNumElements(t,fresh.view(1),2); verifyEqual(t,fresh.corrected(),data(:,2));
 ex.setAxisMode(1,'shifts');
 ex.edit(1,3,-0.4); ex.edit(1,4,0.2);
 delta = ex.corrected()-data(:,2);
@@ -526,6 +529,14 @@ cfg.waterApply = t.TestData.defs(1).apply;
 defs = ir.definitions(cfg);
 e = ir.Experiment('levmar.txt',t.TestData.data,defs(1),t.TestData.refs(1));
 verifyEqual(t,e.Stages(1).current(1),3,'AbsTol',0.005);
+cfg.esfitMethod = 'lsqnonlin'; defs = ir.definitions(cfg);
+runFit = @() ir.Experiment('lsq.txt',t.TestData.data,defs(1),t.TestData.refs(1));
+if isempty(which('lsqnonlin'))
+    verifyError(t,runFit,'ir:dependency');
+else
+    e = runFit();
+    verifyEqual(t,e.Stages(1).current(1),3,'AbsTol',0.005);
+end
 cfg.esfitMethod = 'unknown'; verifyError(t,@() ir.definitions(cfg),'ir:method');
 cfg = ir_config(); cfg.axisMode = 'unknown'; verifyError(t,@() ir.definitions(cfg),'ir:axisMode');
 end
