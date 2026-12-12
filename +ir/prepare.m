@@ -14,7 +14,7 @@ for k = 1:size(d.fit,1)
         if ref(1,1)>q(1) || ref(end,1)<q(end) || nnz(ref(:,1)>=q(1) & ref(:,1)<=q(end))<2
             error('ir:refCoverage','%s: референс не покрывает окно %g–%g см⁻¹.',d.name,d.fit(k,1),d.fit(k,2));
         end
-        model = ir.gasBand(ref,d.apply(k,:),d.upper(2),[d.lower(3) d.upper(3)]);
+        model = ir.gasBand(ref,d.apply(k,:),d,k);
     else
         ice = cell(1,2);
         for j=1:2
@@ -37,7 +37,9 @@ for k=size(d.fit,1)+1:size(d.apply,1)
     if min(x(idx))<ref(1,1) || max(x(idx))>ref(end,1)
         error('ir:refCoverage','%s: референс не покрывает точки окна вычитания %g–%g см⁻¹.',d.name,limits(1),limits(2));
     end
-    model = ir.gasBand(ref,limits,d.upper(2),[d.lower(3) d.upper(3)]);
+    % An application-only interval uses the closest working band's shift.
+    [~,nearest] = min(abs(d.params.pivots-mean(limits)));
+    model = ir.gasBand(ref,limits,d,nearest);
     extra(end+1) = struct('apply',idx,'model',model); %#ok<AGROW>
 end
 end

@@ -1,9 +1,18 @@
-function signal = gasBand(reference, limits, maxWidth, scaleLimits)
+function signal = gasBand(reference, limits, d, bandIndex)
 % Work on the actual reference grid, including a convolution and scale margin.
 % Each disjoint band has its own interpolation domain and one-width cache.
 x = reference(:,1); y = reference(:,2);
 sigmaFactor = sqrt(8*log(2));
-domain = limits(:)./scaleLimits(:)';
+maxWidth = d.upper(2);
+if strcmp(d.mode,'linear')
+    scaleLimits = 1+[d.lower(3) d.upper(3)];
+    domain = (limits(:)-[d.lower(4) d.upper(4)])./reshape(scaleLimits,1,1,2);
+    inverse = @(p,q) (q-p(4))./(1+p(3));
+else
+    index = 2+bandIndex;
+    domain = limits(:)-[d.lower(index) d.upper(index)];
+    inverse = @(p,q) q-p(index);
+end
 pad = 4*maxWidth/sigmaFactor;
 lo = min(domain(:))-pad; hi = max(domain(:))+pad;
 left = find(x <= lo,1,'last');
@@ -27,10 +36,11 @@ if ~isempty(breaks)
             pieces{end+1} = uniformBand(x(idx),y(idx),maxWidth); %#ok<AGROW>
         end
     end
-    signal = @(p,q) sumPieces(p,q,pieces);
+    evaluateBand = @(p,q) sumPieces(p,q,pieces);
 else
-    signal = uniformBand(x,y,maxWidth);
+    evaluateBand = uniformBand(x,y,maxWidth);
 end
+signal = @(p,q) evaluateBand(p,inverse(p,q));
 end
 
 function signal = uniformBand(x,y,maxWidth)
@@ -54,7 +64,7 @@ signal = @evaluate;
             interpolant = griddedInterpolant(grid,filtered(h+(1:count)),'linear','none');
             lastWidth = p(2);
         end
-        out = interpolant(q./p(3));
+        out = interpolant(q);
         out(isnan(out)) = 0;
         out = p(1)*out;
     end

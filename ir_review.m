@@ -21,9 +21,9 @@ version = strtrim(fileread(fullfile(fileparts(mfilename('fullpath')),'VERSION'))
 fig = uifigure('Name',['Коррекция ИК-спектров · v' version], ...
     'Position',[60 60 1180 760],'Visible','off','CloseRequestFcn',@closeMain);
 movegui(fig,'center');
-outer = uigridlayout(fig,[6 1]);
+outer = uigridlayout(fig,[7 1]);
 outer.Padding = [14 12 14 12]; outer.RowSpacing = 6;
-outer.RowHeight = {36,'1x',24,160,40,28}; outer.Scrollable = 'on';
+outer.RowHeight = {36,32,'1x',24,160,40,28}; outer.Scrollable = 'on';
 selectors = uigridlayout(outer,[1 4]); selectors.Padding = [0 0 0 0];
 selectors.ColumnWidth = {'fit','2x','fit','1x'};
 uilabel(selectors,'Text','Эксперимент');
@@ -38,6 +38,16 @@ uilabel(selectors,'Text','Метод');
 methodMenu = uidropdown(selectors,'Items',{experiments{1}.Defs.name}, ...
     'ItemsData',1:numel(experiments{1}.Defs),'Value',1, ...
     'ValueChangedFcn',@switchView,'Tag','method');
+axisBar = uigridlayout(outer,[1 4]); axisBar.Padding = [0 0 0 0];
+axisBar.ColumnWidth = {'fit',230,'fit','fit'};
+uilabel(axisBar,'Text','Шкала референса');
+axisMenu = uidropdown(axisBar,'Items',{'Линейное преобразование','Сдвиги по окнам'}, ...
+    'ItemsData',{'linear','shifts'},'Tag','axisMode', ...
+    'ValueChangedFcn',@(src,~) changeAxis(src.Value,false));
+toShifts = uibutton(axisBar,'Text','Пересчитать в сдвиги','Tag','toShifts', ...
+    'ButtonPushedFcn',@(~,~) changeAxis('shifts',true));
+toLinear = uibutton(axisBar,'Text','Пересчитать в линейную шкалу','Tag','toLinear', ...
+    'ButtonPushedFcn',@(~,~) changeAxis('linear',true));
 plotGrid = uigridlayout(outer,[2 1]); plotGrid.Padding = [0 0 0 0];
 plotGrid.RowHeight = {22,'1x'};
 key = uigridlayout(outer,[1 4]); key.Padding = [8 0 0 0];
@@ -47,7 +57,7 @@ labels = {'━ Эксперимент − фон','┄ Модель примес
 measuredKey = uilabel(key,'Text',labels{1},'FontColor',colors(1,:));
 for i=2:4, uilabel(key,'Text',labels{i},'FontColor',colors(i,:)); end
 params = uigridlayout(outer,[1 8]); params.Padding = [4 0 4 0];
-params.ColumnWidth = {165,96,110,96,72,72,72,72}; params.RowSpacing = 3;
+params.ColumnWidth = {200,120,128,100,72,72,72,72}; params.RowSpacing = 3;
 actions = uigridlayout(outer,[1 6]); actions.Padding = [0 2 0 2];
 actions.ColumnWidth = {'fit','fit','fit','fit','fit','fit'};
 fitButton = uibutton(actions,'Text','Запустить фиттинг','ButtonPushedFcn',@doFit,'Tag','refit');
@@ -74,6 +84,15 @@ switchView(); fig.Visible = 'on';
         end
         if ~isempty(axesList), savedLimits{expIndex,k} = bandLimits(); end
         expIndex = expMenu.Value; ex = experiments{expIndex}; k = methodMenu.Value; d = ex.Defs(k);
+        axisBar.Visible = matlab.lang.OnOffSwitchState(d.gas);
+        if d.gas
+            outer.RowHeight{2} = 32;
+            axisMenu.Value = d.mode;
+            toShifts.Enable = matlab.lang.OnOffSwitchState(strcmp(d.mode,'linear'));
+            toLinear.Enable = matlab.lang.OnOffSwitchState(strcmp(d.mode,'shifts') && size(d.fit,1)>1);
+        else
+            outer.RowHeight{2} = 0;
+        end
         if d.gas || d.iceCubicBaseline, measuredKey.Text = labels{1}; else, measuredKey.Text = '━ Эксперимент'; end
         delete(plotGrid.Children); delete(params.Children);
         count = size(d.fit,1); plotGrid.ColumnWidth = repmat({'1x'},1,count);
@@ -81,9 +100,13 @@ switchView(); fig.Visible = 'on';
         [~,order] = sort(d.fit(:,2),'descend');
         for col=1:count
             j = order(col);
-            regionChecks(j) = uicheckbox(plotGrid,'Text','Включать в фиттинг','Tag','includeBand', ...
+            options = uigridlayout(plotGrid,[1 2]); place(options,1,col);
+            options.Padding = [0 0 0 0]; options.ColumnWidth = {'fit','fit'};
+            regionChecks(j) = uicheckbox(options,'Text','Включать в фиттинг','Tag','includeBand', ...
                 'UserData',j,'Value',ex.Stages(k).included(j),'ValueChangedFcn',@(src,~) include(j,src.Value));
-            place(regionChecks(j),1,col);
+            uicheckbox(options,'Text','Использовать маску','Tag','enableMask', ...
+                'UserData',j,'Value',ex.Stages(k).maskEnabled(j), ...
+                'ValueChangedFcn',@(src,~) toggleMask(j,src.Value));
             ax = uiaxes(plotGrid,'Tag','fitBand'); place(ax,2,col);
             ax.XDir = 'reverse'; ax.Box = 'on'; ax.XGrid = 'on'; ax.YGrid = 'on';
             xlabel(ax,'Волновое число, см⁻¹');
@@ -96,7 +119,7 @@ switchView(); fig.Visible = 'on';
             curves(j,4) = plot(ax,NaN,NaN,'.','Color',colors(4,:),'MarkerSize',5,'Tag','excluded');
         end
         n = numel(d.start); params.RowHeight = [{24},repmat({30},1,n)];
-        outer.RowHeight{4} = 27+33*n;
+        outer.RowHeight{5} = 27+33*n;
         heads = {'Параметр','Исходное','Текущее','Варьировать','− круп.','− мал.','+ мал.','+ круп.'};
         for col=1:numel(heads)
             h = uilabel(params,'Text',heads{col},'FontWeight','bold'); place(h,1,col);
@@ -111,8 +134,10 @@ switchView(); fig.Visible = 'on';
             row = iParam+1; limits = [d.lower(iParam) d.upper(iParam)];
             place(uilabel(params,'Text',d.labels{iParam}),row,1);
             anchors(iParam) = uilabel(params,'Tag','anchorParam'); place(anchors(iParam),row,2);
+            displayFormat = '%.9g';
+            if strcmp(d.mode,'linear') && iParam==3, displayFormat = '%.6e'; end
             h = uieditfield(params,'numeric','Limits',limits,'Value',ex.Stages(k).current(iParam), ...
-                'ValueDisplayFormat','%.9g','ValueChangedFcn',@(src,~) change(iParam,src.Value));
+                'ValueDisplayFormat',displayFormat,'ValueChangedFcn',@(src,~) change(iParam,src.Value));
             fields(iParam) = h; place(h,row,3);
             h = uicheckbox(varyGrid,'Text','','Tag','varyParam','ValueChangedFcn',@(src,~) vary(iParam,src.Value));
             checks(iParam) = h; place(h,iParam,2);
@@ -161,9 +186,12 @@ switchView(); fig.Visible = 'on';
             total = total+numel(v.keep);
         end
         for j=1:numel(s.current)
-            anchors(j).Text = sprintf('%.9g',s.anchor(j));
+            anchors(j).Text = sprintf(fields(j).ValueDisplayFormat,s.anchor(j));
             fields(j).Value = s.current(j);
             checks(j).Value = s.free(j);
+            if strcmp(ex.Defs(k).mode,'shifts') && j>2
+                checks(j).Enable = matlab.lang.OnOffSwitchState(s.included(j-2));
+            end
         end
         fitButton.Enable = matlab.lang.OnOffSwitchState(any(s.free) && any(s.included));
         status.Text = sprintf('В подгонке %d из %d точек.',used,total);
@@ -185,6 +213,22 @@ switchView(); fig.Visible = 'on';
     end
     function include(j,enabled)
         ex.includeBand(k,j,enabled); refresh(false);
+    end
+    function toggleMask(j,enabled)
+        ex.enableMask(k,j,enabled); refresh(false);
+    end
+    function changeAxis(mode,convert)
+        try
+            deviation = ex.setAxisMode(k,mode,convert);
+        catch err
+            axisMenu.Value = ex.Defs(k).mode;
+            uialert(fig,err.message,'Не удалось изменить шкалу','Interpreter','none'); return
+        end
+        switchView();
+        if convert && deviation>1e-10
+            status.Text = sprintf('%s  Макс. отклонение при пересчёте по опорным точкам %.5g см⁻¹.', ...
+                status.Text,deviation);
+        end
     end
     function resetParams(~,~)
         ex.reset(k); refresh(false);

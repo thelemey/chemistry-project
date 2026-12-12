@@ -6,8 +6,17 @@ referenceDir = fullfile(root, 'references');
 cfg.initialDir = pwd;    % начальная папка диалога, например 'D:\FTIR\experiments'
 cfg.opusReader = fullfile(root, 'io', 'read_opus.py');
 
+%% Оптимизация и шкала X
+% Методы esfit: simplex, levmar, lsqnonlin, montecarlo, genetic, grid, swarm.
+% Для lsqnonlin нужен Optimization Toolbox.
+cfg.esfitMethod.gas = 'simplex';
+cfg.esfitMethod.ice = 'levmar';
+cfg.axisMode = 'linear';  % 'linear' или 'shifts' для атмосферных примесей
+
 % Строка параметра: [старт, минимум, максимум, малый шаг, крупный шаг].
-% FWHM задана в см⁻¹; axisScale умножает волновые числа референса.
+% linear: x = (1 + stretch) * x_ref + offset. Сдвиги и FWHM заданы в см⁻¹.
+% shifts: x = x_ref + сдвиг окна. Строки shifts и опорные точки pivots
+% следуют порядку строк Fit. Для общего диапазона сдвигов достаточно одной строки.
 
 %% Атмосферная вода
 cfg.waterRef = fullfile(referenceDir, 'H2O_25T.TXT');
@@ -15,7 +24,12 @@ cfg.waterFit = [1400 2000; 3500 4000];
 cfg.waterApply = [1050 2250; 3000 4200];
 cfg.water.amplitude = [1 -300 300 0.05 2.5];
 cfg.water.fwhm      = [1.25 1.1 1.4 0.001 0.01];
-cfg.water.axisScale = [1 0.9997 1.0003 2.5e-6 2.5e-5];
+cfg.water.stretch = [0 -2e-4 2e-4 2.5e-6 2.5e-5];
+cfg.water.offset  = [0 -0.5 0.5 0.005 0.25];
+cfg.water.pivots = [1590 3770 450]; % 450 для третьего окна при его добавлении
+cfg.water.shifts = [0 -1 1 0.005 0.25;
+                    0 -1 1 0.005 0.25;
+                    0 -1 1 0.005 0.25];
 
 %% Атмосферный метан
 cfg.methaneRef = fullfile(referenceDir, 'CH4_25T.TXT');
@@ -23,7 +37,11 @@ cfg.methaneFit = [1200 1450; 2800 3200];
 cfg.methaneApply = [1000 1800; 2200 3600];
 cfg.methane.amplitude = [1 -300 300 0.05 2.5];
 cfg.methane.fwhm      = [1.25 1.1 1.4 0.001 0.01];
-cfg.methane.axisScale = [1 0.9997 1.0003 2.5e-6 2.5e-5];
+cfg.methane.stretch = [0 -2e-4 2e-4 2.5e-6 2.5e-5];
+cfg.methane.offset  = [0 -0.5 0.5 0.005 0.25];
+cfg.methane.pivots = [1306 3017];
+cfg.methane.shifts = [0 -1 1 0.005 0.25;
+                      0 -1 1 0.005 0.25];
 
 %% Атмосферный CO₂ (подгонка только по кнопке)
 cfg.co2Ref = fullfile(referenceDir, 'CO2_25T.txt');
@@ -31,7 +49,11 @@ cfg.co2Fit = [600 700; 2200 2500];
 cfg.co2Apply = [600 700; 2200 2500; 3500 3800];
 cfg.co2.amplitude = [0 -300 300 0.05 2.5]; % при нуле вклад выключен
 cfg.co2.fwhm      = [1.25 1.1 1.4 0.001 0.01];
-cfg.co2.axisScale = [1 0.9997 1.0003 2.5e-6 2.5e-5];
+cfg.co2.stretch = [0 -2e-4 2e-4 2.5e-6 2.5e-5];
+cfg.co2.offset  = [0 -0.5 0.5 0.005 0.25];
+cfg.co2.pivots = [668 2340];
+cfg.co2.shifts = [0 -1 1 0.005 0.25;
+                  0 -1 1 0.005 0.25];
 
 %% Лёд
 cfg.iceRefs = {fullfile(referenceDir, 'Cryostat_ice.txt'), ...

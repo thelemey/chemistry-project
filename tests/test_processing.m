@@ -20,7 +20,7 @@ ice1 = line(x,160,6); ice2 = line(x,182,9);
 t.TestData.refs = {{[xr water]},{[xr methane]},{[x ice1],[x ice2]}};
 t.TestData.base = (0.1+0.0004*x).*(x<140); % known gas baseline, zero in the ice fit window
 t.TestData.data = [x,t.TestData.base+a+b+0.6*ice1+1.25*ice2];
-t.TestData.water = [3 f axisScale];
+t.TestData.water = [3 f axisScale-1 0];
 end
 
 function v = line(x,center,width)
@@ -36,7 +36,7 @@ for j=1:2
     got(idx) = b(j).model(p,x(idx));
 end
 w = 0.18; f = hypot(p(2),w);
-expected = p(1)*w/f*(line(x/p(3),20,f)+0.75*line(x/p(3),52,f));
+expected = p(1)*w/f*(line(x/(1+p(3)),20,f)+0.75*line(x/(1+p(3)),52,f));
 verifyEqual(t,got,expected,'AbsTol',1e-4);
 verifyEqual(t,got(x<9 | (x>31 & x<41) | x>63),zeros(nnz(x<9 | (x>31 & x<41) | x>63),1));
 end
@@ -65,8 +65,8 @@ verifyEqual(t,~ir.peakMask(x,r,settings),abs(x-10)<=2*2/sqrt(8*log(2)));
 settings.heightUnit = 2; verifyTrue(t,all(ir.peakMask(x,r,settings)));
 
 cfg = ir_config(); cfg.waterFit(end+1,:)=[450 700]; cfg.waterApply(end+1,:)=[450 700];
-d = ir.definitions(cfg); verifyNumElements(t,d(1).start,3);
-verifyEqual(t,d(1).lower(3),0.9997); verifyEqual(t,d(1).upper(3),1.0003);
+d = ir.definitions(cfg); verifyNumElements(t,d(1).start,4);
+verifyEqual(t,d(1).lower(3:4),[-2e-4 -0.5]); verifyEqual(t,d(1).upper(3:4),[2e-4 0.5]);
 cfg.waterApply(end,:)=[450 1500]; verifyError(t,@() ir.definitions(cfg),'ir:ranges');
 end
 
@@ -75,7 +75,7 @@ defs = t.TestData.defs; data = flipud(t.TestData.data);
 e = ir.Experiment('scan.0',data,defs,t.TestData.refs);
 verifyEqual(t,e.X,data(:,1));
 verifyEqual(t,e.Stages(1).current,t.TestData.water,'AbsTol',0.035);
-verifyEqual(t,e.Stages(2).current,[-2 1.25 0.99985],'AbsTol',0.035);
+verifyEqual(t,e.Stages(2).current,[-2 1.25 -1.5e-4 0],'AbsTol',0.035);
 verifyEqual(t,e.Stages(3).current,[0.6 1.25],'AbsTol',0.015);
 verifyEqual(t,e.corrected(),flipud(t.TestData.base),'AbsTol',0.008);
 for j=1:2
@@ -83,13 +83,13 @@ for j=1:2
     verifyTrue(t,e.Stages(1).mask{j}(peak));
 end
 originalAnchor = e.Stages(1).anchor;
-e.edit(1,3,1.00027); verifyFalse(t,e.Stages(1).free(3));
+e.edit(1,3,1.7e-4); verifyFalse(t,e.Stages(1).free(3));
 verifyTrue(t,e.Stages(2).stale); verifyTrue(t,e.Stages(3).stale);
-e.refit(1); verifyEqual(t,e.Stages(1).current(3),1.00027);
+e.refit(1); verifyEqual(t,e.Stages(1).current(3),1.7e-4);
 verifyEqual(t,e.Stages(1).anchor,originalAnchor);
 e.adopt(1); saved = e.Stages(1).current;
 e.edit(1,1,1); e.reset(1); verifyEqual(t,e.Stages(1).current,saved);
-verifyEqual(t,e.Stages(1).free,[true false true]);
+verifyEqual(t,e.Stages(1).free,[true false true true]);
 before = e.corrected(); e.edit(3,1,0); after = e.corrected();
 verifyGreaterThan(t,norm(after-before),0.1);
 verifyEqual(t,e.inputFor(1),data(:,2)); e.refit(2); verifyFalse(t,e.Stages(2).stale);
@@ -124,19 +124,21 @@ for ax = reshape(bandsInOrder(f),1,[])
     verifyEqual(t,residual.YData,measured.YData-model.YData-0.125*span,'AbsTol',1e-12);
 end
 m = findobj(f,'Tag','method'); expMenu = findobj(f,'Tag','experiment');
-fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,3);
-shift = fields(arrayfun(@(h) h.Layout.Row==4,fields)); verifyNumElements(t,shift,1);
-anchors = findobj(f,'Tag','anchorParam'); verifyNumElements(t,anchors,3);
-anchor = anchors(arrayfun(@(h) h.Layout.Row==shift.Layout.Row,anchors));
-original = shift.Value; verifyEqual(t,str2double(anchor.Text),original,'AbsTol',1e-6);
-shift.Value = 1.0002; shift.ValueChangedFcn(shift,[]);
+fields = findobj(f,'Type','uinumericeditfield'); verifyNumElements(t,fields,4);
+stretch = fields(arrayfun(@(h) h.Layout.Row==4,fields)); verifyNumElements(t,stretch,1);
+anchors = findobj(f,'Tag','anchorParam'); verifyNumElements(t,anchors,4);
+anchor = anchors(arrayfun(@(h) h.Layout.Row==stretch.Layout.Row,anchors));
+verifyEqual(t,stretch.ValueDisplayFormat,'%.6e');
+verifyTrue(t,contains(anchor.Text,'e'));
+original = stretch.Value; verifyEqual(t,str2double(anchor.Text),original,'AbsTol',1e-6);
+stretch.Value = 1e-4; stretch.ValueChangedFcn(stretch,[]);
 verifyEqual(t,str2double(anchor.Text),original,'AbsTol',1e-6);
-checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),1);
+checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),2);
 fitButton = findobj(f,'Tag','refit'); fitButton.ButtonPushedFcn(fitButton,[]);
-verifyEqual(t,shift.Value,1.0002);
-row = shift.Layout.Row;
+verifyEqual(t,stretch.Value,1e-4);
+row = stretch.Layout.Row;
 verifyEmpty(t,findobj(f,'Type','uislider'));
-verifyEqual(t,anchor.Layout.Column,2); verifyEqual(t,shift.Layout.Column,3);
+verifyEqual(t,anchor.Layout.Column,2); verifyEqual(t,stretch.Layout.Column,3);
 drawnow;
 verifyEqual(t,checks(1).Parent.Layout.Column,4);
 for check = reshape(checks,1,[])
@@ -144,14 +146,14 @@ for check = reshape(checks,1,[])
     verifyEqual(t,pos(1)+pos(3)/2,check.Parent.Position(3)/2,'AbsTol',2);
 end
 plus = findobj(f,'Text','++'); plus = plus(arrayfun(@(h) isequal(h.Layout.Row,row),plus));
-plus.ButtonPushedFcn(plus,[]); verifyEqual(t,shift.Value,1.000225,'AbsTol',1e-12);
+plus.ButtonPushedFcn(plus,[]); verifyEqual(t,stretch.Value,1.25e-4,'AbsTol',1e-12);
 adopt = findobj(f,'Text','Текущие → исходные'); adopt.ButtonPushedFcn(adopt,[]);
-verifyEqual(t,str2double(anchor.Text),1.000225,'AbsTol',1e-7);
-shift.Value = 1.0001; shift.ValueChangedFcn(shift,[]);
+verifyEqual(t,str2double(anchor.Text),1.25e-4,'AbsTol',1e-7);
+stretch.Value = -1e-4; stretch.ValueChangedFcn(stretch,[]);
 reset = findobj(f,'Text','Сбросить'); reset.ButtonPushedFcn(reset,[]);
-verifyEqual(t,shift.Value,1.000225,'AbsTol',1e-12); verifyEqual(t,sum([checks.Value]),2);
+verifyEqual(t,stretch.Value,1.25e-4,'AbsTol',1e-12); verifyEqual(t,sum([checks.Value]),3);
 expMenu.Value = 2; expMenu.ValueChangedFcn(expMenu,[]);
-checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),2);
+checks = findobj(f,'Tag','varyParam'); verifyEqual(t,sum([checks.Value]),3);
 m.Value = 3; m.ValueChangedFcn(m,[]);
 verifyNumElements(t,findobj(f,'Type','uinumericeditfield'),2);
 fullButton = findobj(f,'Text','Полный спектр'); fullButton.ButtonPushedFcn(fullButton,[]);
@@ -366,13 +368,13 @@ function testCO2AndInteractiveWidth(t)
 % the third window. Only the first two may contribute to fitting the gas.
 cfg = ir_config(); allDefs = ir.definitions(cfg); d = allDefs(4);
 verifyEqual(t,allDefs(3).fit,[2900 3800]);
-verifyFalse(t,d.automatic); verifyEqual(t,d.start,[0 1.25 1]);
+verifyFalse(t,d.automatic); verifyEqual(t,d.start,[0 1.25 0 0]);
 x = (570:0.2:3810)'; xr = (570:0.05:3810)';
-centers = [650 2350 3650]; width = 0.25; trueWidth = 1.35; scale = 1.00021;
+centers = [650 2350 3650]; width = 0.25; trueWidth = 1.35; stretch = 1.2e-4; offset = -0.14;
 ref = zeros(size(xr)); y = zeros(size(x));
 for center = centers
     ref = ref+line(xr,center,width);
-    y = y-2*width/hypot(width,trueWidth)*line(x/scale,center,hypot(width,trueWidth));
+    y = y-2*width/hypot(width,trueWidth)*line((x-offset)/(1+stretch),center,hypot(width,trueWidth));
 end
 data = [x y + 3*line(x,3650,2)];
 folder = tempname; mkdir(folder); t.addTeardown(@() rmdir(folder,'s'));
@@ -391,7 +393,8 @@ verifyFalse(t,widthCheck.Value);
 widthCheck.Value = true; widthCheck.ValueChangedFcn(widthCheck,[]);
 button = findobj(fig,'Tag','refit'); button.ButtonPushedFcn(button,[]);
 verifyEqual(t,ex.Stages(1).current(1:2),[-2 trueWidth],'AbsTol',0.005);
-verifyEqual(t,ex.Stages(1).current(3),scale,'AbsTol',2e-6);
+verifyEqual(t,ex.Stages(1).current(3),stretch,'AbsTol',2e-6);
+verifyEqual(t,ex.Stages(1).current(4),offset,'AbsTol',0.002);
 final = ex.corrected(); inside = false(size(x));
 for j=1:size(d.apply,1)
     window = x>=d.apply(j,1) & x<=d.apply(j,2);
@@ -402,12 +405,17 @@ verifyEqual(t,final(~inside),data(~inside,2));
 verifyEqual(t,ex.Stages(1).anchor,d.start);
 saved = fullfile(folder,'corrected.txt'); ir.saveSpectrum(ex,saved);
 readback = ir.readSpectrum(saved,''); verifyEqual(t,readback,[x final],'AbsTol',1e-12);
+ex.setAxisMode(1,'shifts');
+ex.edit(1,3,-0.4); ex.edit(1,4,0.2);
+delta = ex.corrected()-data(:,2);
+[~,peak] = max(delta.*(x>3500));
+verifyEqual(t,x(peak),3650.2,'AbsTol',1e-6);
 ex.edit(1,1,0); verifyEqual(t,ex.corrected(),data(:,2));
 end
 
 function testConfiguredParametersAndFixedAutomaticWidth(t)
 cfg = ir_config(); cfg.water.fwhm = [1.12 1.1 1.4 0.002 0.025];
-cfg.water.axisScale = [1 0.9995 1.0004 1e-6 2e-5];
+cfg.water.stretch = [0 -5e-4 4e-4 1e-6 2e-5];
 cfg.ice.detector = [0.4 0.1 1.9 0.01 0.1];
 cfg.waterFit = t.TestData.defs(1).fit; cfg.waterApply = t.TestData.defs(1).apply;
 cfg.baseline.p = 0.4; cfg.baseline.lambda = 4e4; defs = ir.definitions(cfg); d = defs(1);
@@ -420,4 +428,104 @@ b = e.Stages(1).bands(1); p = e.Stages(1).current; keep = true(size(b.x));
 r = e.Raw(b.indices)-b.model(p,b.x);
 expected = LASLS_CL(r,[1 numel(r)],0.4,4e4,0,0,50,1e-6);
 verifyEqual(t,base,expected);
+end
+
+function testAxisConversionAndLimits(t)
+cfg = ir_config();
+cfg.waterFit(3,:) = [420 700]; cfg.waterApply(3,:) = [420 700];
+defs = ir.definitions(cfg);
+source = [1 1.25 1e-4 -0.1];
+pivots = {[1590 3770 450],[1306 3017],[],[668 2340]};
+for k=[1 2 4]
+    target = ir.configureAxis(defs(k),'shifts');
+    [shifts,err] = ir.convertAxis(source,target);
+    verifyEqual(t,shifts,1e-4*pivots{k}-0.1,'AbsTol',1e-12);
+    verifyLessThan(t,err,1e-12);
+    back = ir.convertAxis([1 1.25 shifts],defs(k));
+    verifyEqual(t,back,source(3:4),'AbsTol',1e-12);
+end
+% Non-collinear displacements in the three water windows.
+shifts = [0.18 0.30 0.01];
+[back,err] = ir.convertAxis([1 1.25 shifts],defs(1));
+expected = polyfit(pivots{1},shifts,1);
+verifyEqual(t,back,expected,'AbsTol',1e-12);
+verifyEqual(t,err,max(abs(polyval(expected,pivots{1})-shifts)),'AbsTol',1e-12);
+[back,err] = ir.convertAxis([1 1.25 -1 1],defs(2));
+verifyEqual(t,back,[2e-4 -0.4323],'AbsTol',1e-12); verifyGreaterThan(t,err,0.8);
+[shifts,err] = ir.convertAxis([1 1.25 2e-4 0.5],ir.configureAxis(defs(1),'shifts'));
+verifyEqual(t,shifts,[0.818 1 0.59],'AbsTol',1e-12); verifyEqual(t,err,0.254,'AbsTol',1e-12);
+end
+
+function testShiftsAndModeControls(t)
+cfg = ir_config(); cfg.axisMode = 'shifts';
+cfg.waterFit = t.TestData.defs(1).fit; cfg.waterApply = t.TestData.defs(1).apply;
+cfg.water.pivots = [20 52]; cfg.water.shifts(1,1) = 0.1;
+defs = ir.definitions(cfg); d = defs(1);
+verifyEqual(t,d.start,[1 1.25 0.1 0]); verifyEqual(t,d.free,[true false true true]);
+x = t.TestData.data(:,1); width = hypot(0.18,1.25);
+y = 3*0.18/width*(line(x,20.23,width)+0.75*line(x,51.68,width));
+e = ir.Experiment('shifts.txt',flipud([x y]),d,t.TestData.refs(1));
+verifyEqual(t,e.Stages(1).current,[3 1.25 0.23 -0.32],'AbsTol',0.001);
+verifyLessThan(t,max(abs(e.corrected())),0.001);
+anchor = e.Stages(1).anchor;
+f = ir_review({e},cfg); t.addTeardown(@() close(f));
+menu = findobj(f,'Tag','axisMode'); verifyEqual(t,menu.Value,'shifts');
+ax = bandsInOrder(f); ax(1).XLim = [18 22]; ax(1).YLim = [-0.1 0.2];
+windows = findobj(f,'Tag','includeBand','UserData',1);
+windows.Value = false; windows.ValueChangedFcn(windows,[]);
+checks = findobj(f,'Tag','varyParam'); shift = checks(arrayfun(@(h) h.Layout.Row==3,checks));
+verifyFalse(t,shift.Value); verifyEqual(t,shift.Enable,matlab.lang.OnOffSwitchState.off);
+e.vary(1,3,true); verifyFalse(t,e.Stages(1).free(3));
+menu.Value = 'linear'; menu.ValueChangedFcn(menu,[]);
+verifyEqual(t,e.Stages(1).current(3:end),[0 0]);
+verifyTrue(t,all(e.Stages(1).free(3:4)));
+e.edit(1,3,1e-4); e.edit(1,4,0.1);
+forward = findobj(f,'Tag','toShifts'); forward.ButtonPushedFcn(forward,[]);
+verifyEqual(t,e.Stages(1).current(3:end),[0.102 0.1052],'AbsTol',1e-12);
+verifyEqual(t,e.Stages(1).anchor,anchor);
+verifyFalse(t,e.Stages(1).free(3)); verifyEqual(t,menu.Value,'shifts');
+ax = bandsInOrder(f); verifyEqual(t,[ax(1).XLim ax(1).YLim],[18 22 -0.1 0.2]);
+e.edit(1,3,0.202); e.edit(1,4,0.2052);
+reverse = findobj(f,'Tag','toLinear'); reverse.ButtonPushedFcn(reverse,[]);
+verifyEqual(t,e.Stages(1).current(3:4),[1e-4 0.2],'AbsTol',1e-12);
+menu.Value = 'shifts'; menu.ValueChangedFcn(menu,[]);
+verifyEqual(t,e.Stages(1).current(3:4),[0.202 0.2052]);
+e.reset(1); verifyEqual(t,e.Stages(1).current,anchor); verifyFalse(t,e.Stages(1).free(3));
+end
+
+function testIndependentMaskControls(t)
+data = t.TestData.data;
+data(:,2) = data(:,2)+10*line(data(:,1),25,0.3);
+d = t.TestData.defs(1);
+e = ir.Experiment('peak.txt',data,d,t.TestData.refs(1));
+before = e.view(1); verifyTrue(t,any(~before(1).keep));
+f = ir_review({e}); t.addTeardown(@() close(f));
+toggle = findobj(f,'Tag','enableMask','UserData',1);
+verifyTrue(t,toggle.Value); toggle.Value = false; toggle.ValueChangedFcn(toggle,[]);
+verifyEqual(t,e.Stages(1).maskEnabled,[false true]);
+verifyEqual(t,e.Stages(1).included,[true true]);
+after = e.view(1); verifyTrue(t,all(after(1).keep)); verifyEqual(t,after(2),before(2));
+ax = bandsInOrder(f); dots = findobj(ax(1),'Tag','excluded'); verifyEmpty(t,dots.XData);
+s = e.Stages(1); keep = s.mask; keep{1}(:) = true;
+expected = ir.optimize(e.Raw,s.bands,d,s.current,s.free,keep);
+e.refit(1); verifyEqual(t,e.Stages(1).current,expected,'AbsTol',1e-9);
+toggle.Value = true; toggle.ValueChangedFcn(toggle,[]);
+restored = e.view(1); verifyEqual(t,restored(1).keep,before(1).keep);
+verifyEqual(t,dots.XData(:),before(1).x(~before(1).keep));
+end
+
+function testEsfitSettings(t)
+cfg = ir_config();
+for name = {'simplex','levmar','lsqnonlin','montecarlo','genetic','grid','swarm'}
+    cfg.esfitMethod.gas = name{1};
+    defs = ir.definitions(cfg);
+    verifyEqual(t,{defs.esfitMethod},{name{1},name{1},'levmar',name{1}});
+end
+cfg.esfitMethod = 'levmar'; cfg.waterFit = t.TestData.defs(1).fit;
+cfg.waterApply = t.TestData.defs(1).apply;
+defs = ir.definitions(cfg);
+e = ir.Experiment('levmar.txt',t.TestData.data,defs(1),t.TestData.refs(1));
+verifyEqual(t,e.Stages(1).current(1),3,'AbsTol',0.005);
+cfg.esfitMethod = 'unknown'; verifyError(t,@() ir.definitions(cfg),'ir:method');
+cfg = ir_config(); cfg.axisMode = 'unknown'; verifyError(t,@() ir.definitions(cfg),'ir:axisMode');
 end
